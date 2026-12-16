@@ -233,3 +233,35 @@ python reports/ab-saw-figures/plot_critical_conversion_vs_mixing_ratio.py \
   "${extra[@]}" --reference-size 128 --skip-unbracketed \
   --font "/mnt/c/Windows/Fonts/YuGothM.ttc" --output "$arc/figures"
 ```
+
+
+
+### 混合比を0.01刻みにした細密走査
+
+`ab-saw-mixing-dense.json` は L=128、混合比0.20〜0.80を0.01刻みで測る。既測定の混合比では観測されたピーク占有率を中心とし、追加する混合比では隣り合う既測定ピークの目標占有率を直線で結んで走査窓の中心を決める。各中心の前後0.04を占有率0.01刻みで測る。直線で決めるのは走査窓だけで、作図に使うピーク値は各混合比で独立に測定する。
+
+各条件100試料、61混合比×9占有率で計54,900試料。20試料と100試料の系列を混ぜず、全条件を新しいseed名前空間で実行する。中断後は同じコマンドで試料単位の途中結果から再開できる。
+
+```bash
+make build/demo_network
+python scripts/run_ab_saw_mixing.py \
+  --config configs/experiments/ab-saw-mixing-dense.json \
+  --workers 6 --output data/ab-saw-mixing/dense-100
+```
+
+完了後、61本のCSVを使って作図する。
+
+```bash
+dense=data/ab-saw-mixing/dense-100
+inputs=()
+for csv in "$dense"/samples_r*.csv; do
+  name=${csv##*/}
+  ratio=${name#samples_r}
+  inputs+=(--paired "${ratio%.csv}" "$csv")
+done
+python reports/ab-saw-figures/plot_critical_conversion_vs_mixing_ratio.py \
+  "${inputs[@]}" --reference-size 128 --skip-unbracketed \
+  --font "/mnt/c/Windows/Fonts/YuGothM.ttc" --output "$dense/figures"
+```
+
+`作図から除外` と表示された混合比では、占有率の走査端または同率の測定点で平均クラスターサイズが最大になっている。ログの占有率を基に必要な側の走査を追加する。

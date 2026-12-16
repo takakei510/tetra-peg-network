@@ -80,12 +80,25 @@ def write_atomic(path, content):
 
 def make_cases(config):
     """混合比・サイズ・占有率・試料番号から固定seedを作る。"""
+    if "sweeps" in config:
+        if any(key in config for key in ("ratios", "sizes", "target_phis")):
+            raise ValueError("sweeps と全条件共通の走査設定は同時に指定できません")
+        conditions = [(sweep["target_r"], sweep["L"], phi)
+                      for sweep in config["sweeps"] for phi in sweep["target_phis"]]
+    else:
+        conditions = itertools.product(config["ratios"], config["sizes"], config["target_phis"])
+
     cases = []
-    for r, size, phi, index in itertools.product(config["ratios"], config["sizes"],
-                                                  config["target_phis"], range(config["samples"])):
-        key = f'{config["seed_namespace"]}:{r}:{size}:{phi}:{index}'
-        seed = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big")
-        cases.append(dict(target_r=r, L=size, target_phi=phi, trial=index, seed=seed))
+    seen = set()
+    for r, size, phi in conditions:
+        physical_condition = (float(r), size, float(phi))
+        if physical_condition in seen:
+            raise ValueError(f"実行条件が重複しています: r={r}, L={size}, 目標占有率={phi}")
+        seen.add(physical_condition)
+        for index in range(config["samples"]):
+            key = f'{config["seed_namespace"]}:{r}:{size}:{phi}:{index}'
+            seed = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big")
+            cases.append(dict(target_r=r, L=size, target_phi=phi, trial=index, seed=seed))
     if not cases or len({c["seed"] for c in cases}) != len(cases):
         raise ValueError("実行条件が空、または重複しています")
     return cases
@@ -101,8 +114,11 @@ def main():
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--plan", action="store_true")
     args = parser.parse_args()
-    config = json.loads(args.config.read_text(encoding="utf-8"))
-    cases = make_cases(config)
+    try:
+        config = json.loads(args.config.read_text(encoding="utf-8"))
+        cases = make_cases(config)
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        parser.error(str(exc))
     if args.workers < 1 or config["timeout_seconds"] <= 0:
         parser.error("並列数と時間上限は正の値を指定してください")
     print(f"{len(cases)} samples; {args.workers} workers", flush=True)

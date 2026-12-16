@@ -175,3 +175,26 @@ python reports/ab-saw-figures/plot_critical_conversion_vs_mixing_ratio.py \
   --font "/mnt/c/Windows/Fonts/YuGothM.ttc" \
   --output data/ab-saw-mixing/pilot/figures
 ```
+
+
+
+### 各条件100試料の細密走査
+
+パイロットで得られたピークの周辺を0.01刻みで走査する。`sweeps` は混合比とサイズごとに別の目標占有率を設定する形式。
+
+| 混合比 | L=64 | L=128 |
+| --- | --- | --- |
+| 0.3 | 0.50〜0.58 | 0.46〜0.54 |
+| 0.4 | 0.42〜0.50 | 0.42〜0.50 |
+
+36条件×100試料。パイロットと異なるseed名前空間・保存先で生成し、既存の `r=0.5` は作図時に再利用する。試料CSVと途中結果は指定した出力先に保存する。
+
+```bash
+make build/demo_network
+python scripts/run_ab_saw_mixing.py \
+  --config configs/experiments/ab-saw-mixing-fine.json \
+  --workers 6 \
+  --output data/ab-saw-mixing/fine-100
+```
+
+作図には上記のパイロット用コマンドの `data/ab-saw-mixing/pilot` を `data/ab-saw-mixing/fine-100` に置き換える。ピークが走査端に出た場合は、端の外側に目標占有率を追加してピークを挟めるか確認する。

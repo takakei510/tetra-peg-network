@@ -23,6 +23,7 @@ CONDITIONS = (
 INPUT_FILES = ("paired_samples.csv", "cycle46_samples.csv")
 
 
+# 試料CSVをLと目標占有率でまとめ、条件とseedに欠落や重複がないことを確かめる。
 def load_trials(stream, name):
     """Group trials by size and target occupancy, with exactly 100 unique seeds."""
     groups = defaultdict(dict)
@@ -38,6 +39,7 @@ def load_trials(stream, name):
     return groups
 
 
+# 指定フォルダまたは再現用ZIPから、比較用と閉路用の試料CSVを読み込む。
 def load_inputs(data_dir, archive_path):
     if archive_path is None:
         tables = []
@@ -57,6 +59,7 @@ def load_inputs(data_dir, archive_path):
     return tables
 
 
+# 試料の平均と、標本標準偏差（分母 n−1）を √n で割った標準誤差を返す。
 def mean_se(values):
     """The standard error uses the sample SD with denominator n−1."""
     if len(values) < 2 or not all(math.isfinite(v) for v in values):
@@ -64,6 +67,7 @@ def mean_se(values):
     return mean(values), stdev(values) / math.sqrt(len(values))
 
 
+# 図に使う日本語フォントを指定または検出し、共通の描画設定を適用する。
 def setup_font(font_path):
     if font_path:
         font_manager.fontManager.addfont(font_path)
@@ -82,6 +86,7 @@ def setup_font(font_path):
                                  "svg.fonttype": "path"})
 
 
+# タイトル、凡例、目盛り補助線を設定し、同じ図をPNGとSVGで保存する。
 def save(fig, out, name, title, legend_ax):
     fig.suptitle(title, fontsize=17, fontweight="bold")
     legend_ax.legend(frameon=False, fontsize=9)
@@ -92,13 +97,14 @@ def save(fig, out, name, title, legend_ax):
     plt.close(fig)
 
 
+# 1サイズ・多重結合1条件の各点について、縦軸の平均とSE、横座標を計算する。
 def structural_series(groups, size, condition, field, factor, use_p):
     x, y, y_se = [], [], []
     x_se = [] if field == "S1" else None
     for phi in PHIS:
         trials = groups[size, phi].values()
         if field == "S1":
-            # Compute the occupied volume of the largest component per trial.
+            # 各試料で実占有率と最大成分割合を掛け、全格子点に対する占有率を求める。
             values = [factor * float(row[f"actual_phi_{condition}"]) * float(row[f"Pmax_{condition}"])
                       for row in trials]
         else:
@@ -107,6 +113,7 @@ def structural_series(groups, size, condition, field, factor, use_p):
         y.append(avg)
         y_se.append(se)
         if field == "S1":
+            # S1の図では、各条件の平均末端結合率を横座標にし、そのSEも横の誤差棒にする。
             avg_p, se_p = mean_se([100 * float(row[f"p_{condition}"]) for row in trials])
             x.append(avg_p)
             x_se.append(se_p)
@@ -115,12 +122,14 @@ def structural_series(groups, size, condition, field, factor, use_p):
     return x, y, x_se, y_se
 
 
+# 1サイズ分の許可・禁止系列を描き、加重平均サイズではピーク位置も表示する。
 def draw_structural_panel(ax, size, series, use_p, show_peaks):
     peaks = []
     for (_, label, color, marker), (x, y, x_se, y_se) in zip(CONDITIONS, series):
         ax.errorbar(x, y, xerr=x_se, yerr=y_se, fmt=marker, markersize=3.4,
                     linewidth=.8, capsize=1.5, color=color, label=label)
         if show_peaks:
+            # 拡大表示する前に、全61測定点の平均値から最大点を選ぶ。
             peak = max(range(len(y)), key=y.__getitem__)
             peaks.append(x[peak])
             ax.scatter(x[peak], y[peak], s=124, facecolors="none",
@@ -134,6 +143,7 @@ def draw_structural_panel(ax, size, series, use_p, show_peaks):
         ax.set_ylim(bottom=0)
 
 
+# 末端結合率・最大成分割合・加重平均サイズ・S1を描き、必要ならサイズ別にも保存する。
 def structural_figures(groups, out, separate=False):
     specifications = (
         ("01_bond_fraction", "目標占有率と末端結合率", "p", 100, "末端結合率 (%)", False),
@@ -163,6 +173,7 @@ def structural_figures(groups, out, separate=False):
         save(fig, out, name, title, axes[0])
 
 
+# L=128のC4・C6を対象に、最大成分内外の閉路密度を試料ごとに計算してから平均する。
 def cycle_figure(groups, out):
     """Calculate each sample's regional density before averaging over samples."""
     fig, axes = plt.subplots(1, 2, figsize=(12, 3.9), layout="constrained")
@@ -176,6 +187,7 @@ def cycle_figure(groups, out):
                 values = []
                 for row in groups[128, phi].values():
                     n, n1 = int(row["N"]), int(row["N1"])
+                    # 内側はN1、外側はN−N1で割る。分母が0の試料は密度の平均から外す。
                     denominator = n1 if region == "largest" else n - n1
                     if denominator > 0:
                         values.append(100 * int(row[f"C{cycle}_{region}"]) / denominator)
@@ -199,6 +211,7 @@ def cycle_figure(groups, out):
     save(fig, out, "04_cycle_density", "最大連結成分内外の C4・C6 密度 (L = 128)", axes[0])
 
 
+# 入力と出力の指定を読み、比較条件を検証してから報告図を出力する。
 def main():
     here = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description=__doc__)
@@ -215,6 +228,7 @@ def main():
         paired, cycles = load_inputs(args.data, args.archive)
     except (OSError, ValueError, BadZipFile) as error:
         parser.error(str(error))
+    # 同じL・目標占有率・seedで2表を照合し、比較対の実占有率と分子数の一致を確かめる。
     for key, rows in paired.items():
         if rows.keys() != cycles[key].keys():
             raise ValueError(f"Trial keys do not match: {key}")

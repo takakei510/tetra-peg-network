@@ -120,3 +120,19 @@ python scripts/run_ab_mean_field.py \
 結果は `data/ab-mean-field/<実行時刻>/` に保存する。`samples.csv` は1試料1行で実際のp、A/B別末端結合率、最大・第2成分、Pmax、加重平均サイズを出力する。`summary.csv` は1条件1行で平均・SE・有効試料数を出す。保存した `config.json` と `run_metadata.json` で実行条件を確認できる。別の保存先を使うなら、まだ存在しないパスを `--output` で指定する。
 
 AB-SAWの空間シミュレーションは従来のC版とその設定で実行する。平均場ランナーはAB-SAWの設定ファイルを読み込まない。
+
+### 平均場試料を資料7・8頁の図に重ねる
+
+`plot_mean_field_samples.py` は平均場ランナーの `summary.csv` を1本以上受け取る。ファイル名は任意。複数の実行結果を追加するときは、同じ N・目標混合比・目標結合率の条件を重複して指定できない。
+
+```bash
+python reports/ab-saw-figures/plot_mean_field_samples.py \
+  --summary "data/ab-mean-field/先の実行日時/summary.csv" "data/ab-mean-field/高結合率側の実行日時/summary.csv" \
+  --ab-saw-paired "/mnt/c/Users/takak/Documents/ChatGPT/ネットワーク科学・複雑ネットワーク/slides/paired_samples.csv" \
+  --font "/mnt/c/Windows/Fonts/YuGothM.ttc"
+```
+
+- `07_mean_field_theory_and_samples`：資料7頁の臨界曲線と、(p) に対する巨大成分割合の理論曲線・有限試料の最大成分割合。(r=0.3) の理論は (p=0.60) まで。
+- `08_ab_saw_vs_mean_field_with_samples_r050`：`--ab-saw-paired` を指定すると出力。等混合・多重結合許可のAB-SAW、同混合比の平均場理論と平均場試料を、全分子を分母とした割合で比べる。平均場試料はAB-SAWのpの測定範囲内に表示する。資料のr=0.3の比較には同混合比のAB-SAWデータが必要。
+
+点は条件ごとの平均。縦の誤差棒は標準誤差。平均場の点には `Pmax_mean` と `Pmax_se` を使う。出力は `reports/ab-saw-figures/figures/erato_trace/` のPNGとSVG。

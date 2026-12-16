@@ -101,8 +101,11 @@ def structural_figures(groups, out):
          "cluster_weighted_excl_one", 1, "加重平均サイズ (分子)", False),
     )
     for name, title, field, factor, ylabel, use_p in specifications:
-        fig, axes = plt.subplots(1, 3, figsize=(12, 3.9), sharey=True, layout="constrained")
+        show_peaks = field == "cluster_weighted_excl_one"
+        fig, axes = plt.subplots(1, 3, figsize=(12, 4.4 if show_peaks else 3.9),
+                                 sharey=not show_peaks, layout="constrained")
         for size, ax in zip(SIZES, axes):
+            peaks = []
             for condition, label, color, marker in CONDITIONS:
                 x, y, error = [], [], []
                 for phi in PHIS:
@@ -115,13 +118,18 @@ def structural_figures(groups, out):
                     error.append(se)
                 ax.errorbar(x, y, yerr=error, fmt=marker, markersize=3.4,
                             linewidth=.8, capsize=1.5, color=color, label=label)
-                if field == "cluster_weighted_excl_one":
+                if show_peaks:
                     peak = max(range(len(y)), key=y.__getitem__)
-                    ax.scatter(x[peak], y[peak], s=90, facecolors="none", edgecolors=color)
+                    peaks.append(x[peak])
+                    ax.scatter(x[peak], y[peak], s=124, facecolors="none",
+                               edgecolors=color, linewidths=1.6, zorder=5)
             ax.set(title=f"L = {size}", xlabel="平均末端結合率 (%)" if use_p else "目標占有率")
-            if field == "cluster_weighted_excl_one":
+            if show_peaks:
+                allow, ban = peaks
+                ax.set_title(f"L = {size}\nピーク：許可 {allow:.2f} ／ 禁止 {ban:.2f}",
+                             fontsize=11, pad=9)
                 ax.set_xlim(.33, .58)
-                ax.set_ylim(0, max(ax.get_ylim()[1], 0))
+                ax.set_ylim(bottom=0)
         axes[0].set_ylabel(ylabel)
         save(fig, out, name, title, axes[0])
 
@@ -149,6 +157,15 @@ def cycle_figure(groups, out):
                     errors.append(se)
             ax.errorbar(xs, ys, yerr=errors, fmt=marker, markersize=3.4,
                         linewidth=.8, capsize=1.5, color=color, label=label)
+            if region == "outside":
+                peak = max(range(len(ys)), key=ys.__getitem__)
+                point = (xs[peak], ys[peak])
+                ax.scatter(*point, s=115, facecolors="none", edgecolors=color,
+                           linewidths=1.6, zorder=5)
+                ax.annotate(f"外側ピーク：{point[0]:.2f}, {point[1]:.3f}",
+                            xy=point, xytext=(18, 10), textcoords="offset points",
+                            fontsize=9, color=color,
+                            arrowprops={"arrowstyle": "-", "color": color, "lw": .8})
         ax.set(title=f"C{cycle}", xlabel="目標占有率", ylabel="閉路数 (個 / 100分子)")
     save(fig, out, "04_cycle_density", "最大連結成分内外の C4・C6 密度 (L = 128)", axes[0])
 

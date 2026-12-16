@@ -198,3 +198,38 @@ python scripts/run_ab_saw_mixing.py \
 ```
 
 作図には上記のパイロット用コマンドの `data/ab-saw-mixing/pilot` を `data/ab-saw-mixing/fine-100` に置き換える。ピークが走査端に出た場合は、端の外側に目標占有率を追加してピークを挟めるか確認する。
+
+
+
+### 資料8頁右に近い体裁と混合比全域の予備走査
+
+単一の格子サイズを描くには、作図コマンドに `--reference-size 128` を加える。平均場を破線、観測点とその間を結ぶ線を赤で表示し、別名の `08_critical_conversion_vs_mixing_ratio_reference.{png,svg}` を出力する。
+
+既測定の0.30、0.40、0.50に加え、0.20、0.25、0.35、0.45、0.55、0.60、0.65、0.70、0.75、0.80を L=128 で予備走査する。目標占有率0.38〜0.74を0.04刻み、各条件20試料に設定し、各混合比でピークを挟める範囲を探す。
+
+```bash
+make build/demo_network
+python scripts/run_ab_saw_mixing.py \
+  --config configs/experiments/ab-saw-mixing-arc-pilot.json \
+  --workers 6 --output data/ab-saw-mixing/arc-pilot
+```
+
+予備走査の全点を一度に確認するには、既存3件の `--paired` を含むコマンドを次のように実行する。走査端に最大値がある条件は、最大値の目標占有率をログに表示する。
+
+```bash
+project="/mnt/c/Users/takak/Documents/ChatGPT/ネットワーク科学・複雑ネットワーク"
+fine=data/ab-saw-mixing/fine-100
+arc=data/ab-saw-mixing/arc-pilot
+extra=()
+for csv in "$arc"/samples_r*.csv; do
+  name=${csv##*/}
+  ratio=${name#samples_r}
+  extra+=(--paired "${ratio%.csv}" "$csv")
+done
+python reports/ab-saw-figures/plot_critical_conversion_vs_mixing_ratio.py \
+  --paired 0.3 "$fine/samples_r0.3.csv" \
+  --paired 0.4 "$fine/samples_r0.4.csv" \
+  --paired 0.5 "$project/slides/paired_samples.csv" \
+  "${extra[@]}" --reference-size 128 --skip-unbracketed \
+  --font "/mnt/c/Windows/Fonts/YuGothM.ttc" --output "$arc/figures"
+```

@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 
+/* 成立した末端ペアと末端から結合への逆引きを解放し、構造体を初期状態に戻す。 */
 void bond_store_free(BondStore *s) {
     if(s) { free(s->pairs); free(s->bond_at_endpoint); *s=(BondStore){0}; }
 }
@@ -22,6 +23,7 @@ static int eligible(const BondStore *s, size_t a, size_t b, int multiple) {
     return 1;
 }
 
+/* 距離条件を満たした候補から、末端順と相手を抽選して結合を確定する。multiple は同じ分子対に複数本を許す設定。 */
 int bond_select(const CandidateStore *c, size_t n, Rng *rng, int multiple, BondStore *out) {
     if(!c || !rng || !out || out->pairs || out->bond_at_endpoint || out->count ||
        out->endpoint_count || n%ARM_COUNT || (multiple!=0 && multiple!=1) ||
@@ -71,6 +73,7 @@ int bond_select(const CandidateStore *c, size_t n, Rng *rng, int multiple, BondS
         for(size_t j=offset[a];j<offset[a+1];++j)
             available+=eligible(&s,a,neighbors[j],multiple);
         if(!available) continue;
+        /* 適格な候補のうち何番目を選ぶかを一様に抽選する。 */
         size_t selected=(size_t)rng_bounded(rng,available), b=SIZE_MAX;
         for(size_t j=offset[a];j<offset[a+1];++j) {
             if(!eligible(&s,a,neighbors[j],multiple)) continue;
@@ -88,6 +91,7 @@ fail:
     return -1;
 }
 
+/* 成立した末端結合を1行1本で保存する。分子ID、腕番号、末端座標と距離も出力する。 */
 int bond_write_csv(FILE *fp, const Lattice *lat, const MoleculeStore *m, const BondStore *s) {
     if(!fp || !lat || !m || !s || !m->arm_length || m->count>SIZE_MAX/ARM_COUNT ||
        s->endpoint_count!=ARM_COUNT*m->count || (s->count && !s->pairs)) return -1;

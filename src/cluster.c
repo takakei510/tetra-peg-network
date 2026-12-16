@@ -3,12 +3,14 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+/* 分子と成分の対応表・集計用配列を解放し、成分データを初期状態に戻す。 */
 void cluster_store_free(ClusterStore *s) {
     if(!s) return;
     free(s->molecule_cluster); free(s->cluster_sizes);
     free(s->cluster_bonds); free(s->bond_degree); *s=(ClusterStore){0};
 }
 
+/* 分子を頂点として末端結合でUnion-Findを統合し、各成分の分子数と結合数を集計する。 */
 int cluster_build(const BondStore *b, size_t n, ClusterStore *out) {
     if(!b || !out || out->molecule_cluster || out->cluster_sizes || out->cluster_bonds ||
        out->bond_degree || out->molecule_count || out->bond_count || out->cluster_count ||
@@ -53,6 +55,7 @@ int cluster_build(const BondStore *b, size_t n, ClusterStore *out) {
         size_t id=root_cluster[root]; s.molecule_cluster[m]=id; ++s.cluster_sizes[id];
         s.isolated_molecules+=s.bond_degree[m]==0;
     }
+    /* 成立結合を1本ずつ数える。同じ分子対の多重結合も、成分内の結合数には本数分を加える。 */
     for(size_t k=0;k<b->count;++k)
         ++s.cluster_bonds[s.molecule_cluster[b->pairs[k].endpoint_a/4]];
     free(root_cluster); uf_free(&uf); *out=s;
@@ -62,6 +65,7 @@ fail:
     return -1;
 }
 
+/* 各分子の所属成分、成分サイズ、使われた末端数を1分子1行で出力する。 */
 int cluster_members_write_csv(FILE *fp, const ClusterStore *s) {
     if(!fp || !s || (s->molecule_count && (!s->molecule_cluster || !s->cluster_sizes || !s->bond_degree))) return -1;
     if(fputs("molecule,cluster_id,cluster_size,bond_degree\n",fp)==EOF) return -1;
@@ -71,6 +75,7 @@ int cluster_members_write_csv(FILE *fp, const ClusterStore *s) {
     }
     return ferror(fp)?-1:0;
 }
+/* 各成分の分子数と成立結合数を1成分1行で出力する。 */
 int cluster_summary_write_csv(FILE *fp, const ClusterStore *s) {
     if(!fp || !s || (s->cluster_count && (!s->cluster_sizes || !s->cluster_bonds))) return -1;
     if(fputs("cluster_id,molecule_count,bond_count\n",fp)==EOF) return -1;
@@ -78,6 +83,7 @@ int cluster_summary_write_csv(FILE *fp, const ClusterStore *s) {
         if(fprintf(fp,"%zu,%zu,%zu\n",id,s->cluster_sizes[id],s->cluster_bonds[id])<0) return -1;
     return ferror(fp)?-1:0;
 }
+/* ネットワーク全体の分子数、結合数、最大・第2成分サイズと最大成分割合を出力する。 */
 int network_summary_write_csv(FILE *fp, const ClusterStore *s) {
     if(!fp || !s) return -1;
     if(fputs("molecules,bonds,clusters,largest,second_largest,isolated_molecules,largest_fraction\n",fp)==EOF) return -1;

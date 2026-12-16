@@ -5,6 +5,7 @@ import hashlib
 from collections import Counter
 from .stats import ratio
 
+# 通常のCSVかgzip版を探す。両方ある場合は入力を一意に決められないためエラーにする。
 def locate(folder, name):
     options=[folder/name,folder/(name+'.gz')]
     found=[p for p in options if p.is_file()]
@@ -13,12 +14,14 @@ def locate(folder, name):
     return found[0]
 
 
+# 圧縮の有無に応じてCSVを開き、各行を列名付きの辞書として順に返す。
 def iter_csv(path):
     opener=gzip.open if path.suffix=='.gz' else open
     with opener(path,'rt',encoding='utf-8-sig',newline='') as f:
         yield from csv.DictReader(f)
 
 
+# 成分一覧を試料の集計値と照合し、サイズ分布と最大成分を除いた加重平均などを返す。
 def cluster_metrics(rows, n, bonds, cluster_count, largest):
     data=[];ids=set()
     for r in rows:
@@ -29,8 +32,10 @@ def cluster_metrics(rows, n, bonds, cluster_count, largest):
         ids.add(cid);data.append((cid,size,b))
     if (len(data),sum(r[1] for r in data),sum(r[2] for r in data),max((r[1] for r in data),default=0)) != (cluster_count,n,bonds,largest):
         raise ValueError('Cluster counts disagree with saved sample N/B/K/N1')
+    # 最大サイズが同じ成分が複数あれば、成分IDが最小のものを代表とする。
     tied=sorted(cid for cid,s,b in data if s==largest)
     selected=tied[0]
+    # 全成分の二乗和を作る。最大成分を1個除く場合は二乗和から N1²、分子数から N1 を引く。
     s2=sum(s*s for cid,s,b in data)
     count=len(data)
     return dict(cluster_number_mean=n/count, cluster_weighted_all=s2/n,
@@ -40,6 +45,7 @@ def cluster_metrics(rows, n, bonds, cluster_count, largest):
                 cluster_s1_excl_one=n-largest,cluster_s2_excl_one=s2-largest*largest),Counter(s for cid,s,b in data)
 
 
+# 結合の各行を検証して、同じ分子対に1〜4本の結合が成立した組数を返す。
 def count_bonds(rows, n, expected_bonds):
     pairs=Counter();endpoints=set();ids=set()
     for r in rows:
@@ -61,6 +67,7 @@ def count_bonds(rows, n, expected_bonds):
             if distance not in (1,2) or distance!=int(r['manhattan_distance']):
                 raise ValueError('Coordinate/distance mismatch')
         endpoints.update((ea,eb));ids.add(bid)
+        # 分子の順序を統一し、A→BとB→Aを同じ分子対として数える。
         pairs[tuple(sorted((a,b)))]+=1
     if len(ids)!=expected_bonds or any(k>4 for k in pairs.values()):
         raise ValueError('Bond count mismatch or more than four bonds per pair')
@@ -68,6 +75,7 @@ def count_bonds(rows, n, expected_bonds):
     return [hist[k] for k in range(1,5)]
 
 
+# CSVのバイト列からSHA-256を計算し、解析に使ったファイルの照合に使う。
 def filehash(path):
     h=hashlib.sha256()
     with path.open('rb') as f:

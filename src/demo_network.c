@@ -6,6 +6,7 @@
 #include "cluster.h"
 #include <inttypes.h>
 
+/* 分子中心が格子の対向する両面に達した成分があるか、x・y・z方向ごとに判定する。 */
 static int report_spanning(const Lattice *lat, const MoleculeStore *molecules,
                            const ClusterStore *clusters, int L) {
     unsigned char *face_masks=calloc(clusters->cluster_count,sizeof *face_masks);
@@ -18,6 +19,7 @@ static int report_spanning(const Lattice *lat, const MoleculeStore *molecules,
             return -1;
         }
         unsigned char *mask=&face_masks[clusters->molecule_cluster[m]];
+        /* 各方向に2ビットを割り当て、同じ成分で両方の面が記録されたらその方向を貫通とする。 */
         for(int axis=0;axis<3;++axis) {
             unsigned faces=3u<<(2*axis);
             if(coord[axis]==0) *mask|=1u<<(2*axis);
@@ -31,6 +33,7 @@ static int report_spanning(const Lattice *lat, const MoleculeStore *molecules,
     return 0;
 }
 
+/* 設定読込み、分子配置、末端探索、結合生成、成分集計を順に実行し、結果をCSVへ出力する。 */
 int main(int argc, char **argv) {
     if (argc != 9) {
         fprintf(stderr, "usage: %s config candidates.csv bonds.csv cluster-members.csv cluster-summary.csv network-summary.csv placement-summary.csv max_attempts\n", argv[0]);
@@ -60,6 +63,7 @@ int main(int argc, char **argv) {
     PlacementStats placement={0};
     int placement_result=placement_generate(&lat,&store,&rng,&config,max_attempts,&placement);
     int fatal=placement_result<0;
+    /* 実際に埋まった格子点とA型分子を数え、入力の目標と実際の配置結果を区別する。 */
     size_t occupied=0, type_a=0;
     for(size_t site=0;site<lat.n_sites;++site) occupied+=lat.owner[site]>=0;
     for(size_t m=0;m<store.count;++m) type_a+=store.molecules[m].type==TYPE_A;
@@ -111,7 +115,7 @@ int main(int argc, char **argv) {
             index.endpoint_count,candidates.count,stats.offsets_tested,stats.site_lookups,!search_error);
     }
     if(!fatal && placement_result==0 && !search_error) {
-        /* 生成に続く同じ乱数系列で末端順と相手を抽選。多重結合は許可。 */
+        /* 生成に続く同じ乱数系列で末端順と相手を抽選。多重結合の許可・禁止は設定値で切り替える。 */
         bond_error=bond_select(&candidates,index.endpoint_count,&rng,config.allow_multiple_bonds,&bonds);
         if(!bond_error) {
             FILE *fp=fopen(argv[3],"w");
@@ -121,6 +125,7 @@ int main(int argc, char **argv) {
                 if(fclose(fp)) bond_error=1;
             }
         }
+        /* 1本の結合は2末端を使う。結合率は2×成立結合数を全末端数で割る。 */
         fprintf(stderr,"pairing=endpoint_shuffle_uniform_partner allow_multiple_bonds=%d "
             "bond_rng=continued_generation bonds=%zu bonded_endpoints=%zu "
             "bond_fraction=%.9g bonding_completed=%d\n",

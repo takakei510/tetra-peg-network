@@ -152,3 +152,26 @@ python reports/ab-saw-figures/plot_critical_conversion_vs_mixing_ratio.py \
 サイズ・目標占有率ごとに、多重結合許可の `cluster_weighted_excl_one_allow` を試料間で平均する。その平均が最大の測定点を選び、同じ測定点での `p_allow` の平均をプロットする。走査端や同率の最大値は、ピーク位置を確定できないためエラーにする。縦軸の値は有限サイズのピーク位置であり、無限サイズの臨界点には外挿していない。
 
 別の混合比で同じ列構成の試料CSVを取得したら、混合比とパスの組を `--paired` で追加できる。出力は `figures/erato_trace/08_critical_conversion_vs_mixing_ratio.{png,svg}`。
+
+## AB-SAWの混合比走査（資料8頁右）
+
+等混合の既存データに加えるため、既存のC版 `demo_network` を多重結合許可のまま実行する。パイロット設定は混合比0.3、0.4、L=64、128、目標占有率0.30〜0.70（0.04刻み）、各条件20試料（計880試料）。混合比はC版のA型選択確率で、試料ごとの実混合比も保存する。ピークを挟む濃度範囲を確認した後、必要な濃度域を細かく測る。
+
+```bash
+make build/demo_network
+python scripts/run_ab_saw_mixing.py --workers 6 --output data/ab-saw-mixing/pilot
+```
+
+試料のseedは混合比・サイズ・目標占有率・試料番号から生成し、繰り返し実行や並列数の変更で変わらない。既存の等混合試料とのseed対応は想定していない。実行中は試料ごとのJSONを保存する。中断後は同じコマンドで再開できる。設定・C実行ファイル・集計コードを変更した実行は別の出力先を指定する。完了時に `samples_r0.3.csv` と `samples_r0.4.csv` を作る。各行に分子数、結合率、最大・第2成分、最大成分を1個除いた加重平均クラスターサイズを記録する。
+
+各サイズでピークが測定範囲に収まったら、等混合の既存CSVも重ねて作図する。
+
+```bash
+project="/mnt/c/Users/takak/Documents/ChatGPT/ネットワーク科学・複雑ネットワーク"
+python reports/ab-saw-figures/plot_critical_conversion_vs_mixing_ratio.py \
+  --paired 0.3 data/ab-saw-mixing/pilot/samples_r0.3.csv \
+  --paired 0.4 data/ab-saw-mixing/pilot/samples_r0.4.csv \
+  --paired 0.5 "$project/slides/paired_samples.csv" \
+  --font "/mnt/c/Windows/Fonts/YuGothM.ttc" \
+  --output data/ab-saw-mixing/pilot/figures
+```

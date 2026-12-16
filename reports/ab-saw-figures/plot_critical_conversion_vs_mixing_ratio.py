@@ -18,6 +18,8 @@ def read_peaks(path, ratio):
     groups = defaultdict(dict)
     with path.open(encoding="utf-8-sig", newline="") as stream:
         for row in csv.DictReader(stream):
+            if "target_r" in row and float(row["target_r"]) != ratio:
+                raise ValueError(f"{path}: CSVの目標混合比と --paired の指定が不一致")
             size = int(row["L"])
             phi = float(row["target_phi"])
             seed = int(row["seed"])

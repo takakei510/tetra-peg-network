@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """Generate repeated AB-SAW samples and summarize their resistor response."""
+# 日本語解説版：実行コミット0cf226696fdce8f275e4ac9cb98fcc7c3ffb6595を基にした説明用コード。
+# コメントのみを追加し、式・分岐・入出力・既定値は変更していない。
+# 進行中の一括実験は、ハッシュが一致する元の実行版を使って再開すること。
 
 import argparse
 from collections import Counter, defaultdict
@@ -29,6 +32,9 @@ import analyze_resistance as engine
 
 
 def atomic_json(path, value):
+    # 役割：JSONを隣接する一時ファイルへ書いた後、指定パスへ置き換える。
+    # 入力：pathとJSON化可能なvalue。戻り値はなし。NaNや無限大のJSON出力は許さない。
+    # 中断時に書きかけの最終JSONを残しにくくする。ファイルシステムの永続化保証とは別。
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     temporary.replace(path)
@@ -36,6 +42,9 @@ def atomic_json(path, value):
 
 @contextmanager
 def output_lock(root):
+    # 役割：同じ実験出力先に複数プロセスが同時書き込みしないよう、OSのロックを取る。
+    # 入力：rootは実験ルート。withブロック終了・プロセス終了でロックは解放される。
+    # WindowsとUnixで別のAPIを使用。単一出力先を並列化する機能ではない。
     """Use an OS lock that is released even when a notebook process stops."""
     with (root / ".study.lock").open("a+b") as stream:
         stream.write(b"0")
@@ -58,6 +67,9 @@ def output_lock(root):
 
 
 def load_config(path):
+    # 役割：一括実験のJSONを読み、キー・版・サイズ・占有率・seed等を検証する。
+    # 入力：path。戻り値：config辞書。phi_percentは整数百分率であり、例42は0.42。
+    # 重複する条件は拒否する。解析設定そのものの詳細検証はengine.read_settingsが担当する。
     config = json.loads(path.read_text(encoding="utf-8-sig"))
     expected = {"schema_version", "sizes", "phi_percent", "seeds", "arm_length", "a_probability",
                 "attempts_per_molecule", "minimum_attempts", "analysis"}
@@ -78,6 +90,9 @@ def load_config(path):
 
 
 def cases(config):
+    # 役割：サイズ×目標占有率×seedの組合せを、再現可能な順序で列挙する。
+    # 入力：config。戻り値：case_id、L、target_phi、seedを持つ辞書のイテレータ。
+    # 同じseedを条件間で使うため、条件間の差を統計解析するときは相関の可能性を検討する。
     for size in sorted(config["sizes"]):
         for percent in sorted(config["phi_percent"]):
             for seed in config["seeds"]:
@@ -86,6 +101,10 @@ def cases(config):
 
 
 def extras(cores, bonds, branches, settings, summary):
+    # 役割：1試料の枝電流から通電枝割合・散逸参加率等を計算する。
+    # 入力：コア・結合・枝出力行・設定・summary。枝出力行のindex 3が符号付き電流。
+    # 戻り値：追加指標の辞書。非導通試料の通電割合・Qは欠測Noneを保持する。
+    # largest_fraction=N1/Nは全試料で求める。通電割合とQの分母Eは全成立結合数。
     result = {"active_fraction_1e12": None, "active_fraction_1e10": None,
               "active_fraction_1e8": None, "power_participation_fraction": None,
               "largest_fraction": None, "terminal_relative_error": None}
@@ -99,10 +118,15 @@ def extras(cores, bonds, branches, settings, summary):
     if summary["status"] != "connected":
         return result
     current_scale = (settings["voltage_high"] - settings["voltage_low"]) / settings["branch_resistance"]
+    # 電圧やR0の単位に依存しないよう、基準電流ΔV/R0で絶対電流を割る。
+    # 閾値は総電極電流に対する比ではない。各試料の全成立結合E本が配列の分母となる。
     normalized = np.array([abs(branch[3]) / current_scale for branch in branches])
     for exponent in (12, 10, 8):
         result[f"active_fraction_1e{exponent}"] = float(np.mean(normalized > 10.0**-exponent))
     # Scaling the powers first avoids overflow and leaves the participation ratio unchanged.
+    # 全枝が等抵抗なのでP_e∝I_e²。共通倍率は参加率で消える。
+    # w_e=P_e/ΣP_eとするとQ=1/(EΣw_e²)=(ΣP_e)²/(EΣP_e²)。
+    # E本が等しく散逸すればQ=1、1本のみならQ=1/E。独立な電気経路の本数ではない。
     powers = np.square(normalized)
     weights = powers / powers.sum()
     result["power_participation_fraction"] = float(1 / (len(bonds) * np.dot(weights, weights)))
@@ -111,6 +135,9 @@ def extras(cores, bonds, branches, settings, summary):
 
 
 def compress_input(source, destination, cores_only=False):
+    # 役割：入力CSVをgzipへ保存し、必要に応じてコア行だけを残す。
+    # 入力：source、destination、cores_only。戻り値はなし。
+    # コアのみでも今回の抵抗網は再解析できるが、腕全体のSAW経路は復元できない。
     with source.open(encoding="utf-8", newline="") as incoming, gzip.open(destination, "wt", encoding="utf-8", newline="") as outgoing:
         if not cores_only:
             shutil.copyfileobj(incoming, outgoing)
@@ -122,6 +149,10 @@ def compress_input(source, destination, cores_only=False):
 
 
 def process_case(case, config, generator, root, identity):
+    # 役割：1条件・1seedについてC生成器を呼び、抵抗解析と追加指標を保存する。
+    # 入力：case、config、生成バイナリgenerator、出力root、実行版情報identity。
+    # 戻り値：status・生成状況・抵抗応答・追加指標・所要時間を持つ辞書。
+    # 生成未達と解析失敗を非貫通とは区別する。試料入力、枝電流、電位も圧縮保存する。
     attempt = root / "cases" / case["case_id"] / ("attempt_" + uuid4().hex[:8])
     attempt.mkdir(parents=True)
     sample = attempt / "sample"
@@ -134,6 +165,8 @@ def process_case(case, config, generator, root, identity):
                        f"arm_length={config['arm_length']}\na_probability={config['a_probability']}\n")
         (raw / "config.cfg").write_text(config_text, encoding="utf-8")
         (sample / "config.cfg").write_text(config_text, encoding="utf-8")
+        # 1分子の占有格子点数は1+4×腕長。床関数で整数分子数へ変換するため、
+        # 目標占有率と実占有率はわずかに異なり得る。actual_phiは生成結果から別に記録する。
         target_n = (int(case["L"]**3 * case["target_phi"]) // (1 + 4 * config["arm_length"]))
         attempts = max(config["minimum_attempts"], target_n * config["attempts_per_molecule"])
         filenames = ("candidates", "bonds", "cluster-members", "cluster-summary", "network-summary", "placement-summary")
@@ -151,6 +184,7 @@ def process_case(case, config, generator, root, identity):
                       placement_attempts=int(placement["attempts"]) if placement else None,
                       generation_exit=completed.returncode)
         if completed.returncode == 3 and placement.get("completed") == "0":
+            # 配置試行上限で目標数まで生成できなかった状態。物理的な非貫通へ置き換えない。
             result["status"] = "generation_incomplete"
         elif completed.returncode == 0 and placement.get("completed") == "1":
             result["status"] = "analysis_error"
@@ -181,14 +215,24 @@ def process_case(case, config, generator, root, identity):
 
 
 def mean_se(values):
+    # 役割：試料ごとの値の算術平均と、平均値の標準誤差SEを返す。
+    # 入力：values。戻り値：(平均, 標本SD/√n)。n=0は(None,None)、n=1はSE=None。
+    # SEは試料間SDそのものではない。枝を独立試料にせず、1試料を1観測とする。
     if not values:
         return None, None
+    # 標本標準偏差はn−1で規格化される。SE=s/√nは平均の推定誤差。
+    # n=1でSE=0とすると誤解を生むため、Noneとして未定義を残す。
     return statistics.mean(values), statistics.stdev(values) / math.sqrt(len(values)) if len(values) > 1 else None
 
 
 def wilson(successes, total):
+    # 役割：二項割合の95% Wilson信頼区間を計算する。
+    # 入力：成功数successesと試行数total。戻り値：(下限,上限)、total=0なら欠測。
+    # 成功0や全成功でも幅を持つ。100/100を母集団確率1と断定しないための区間。
     if not total:
         return None, None
+    # 95%区間の正規分位点z≈1.96を使うWilsonスコア区間。
+    # 二項割合の単純な±1.96√(p(1−p)/n)とは異なり、0件・全件でも幅を保つ。
     z = statistics.NormalDist().inv_cdf(0.975)
     fraction = successes / total
     denominator = 1 + z*z / total
@@ -198,6 +242,10 @@ def wilson(successes, total):
 
 
 def summarize(rows, config):
+    # 役割：試料辞書を(L,目標占有率)でまとめ、条件ごとの集計行を返す。
+    # 入力：rowsとconfig。戻り値：条件別辞書のリスト。失敗・未実施も件数で記録する。
+    # 主平均Gは全正常試料、抵抗四分位・通電割合・Qは導通試料のみが対象。
+    # どの量も同じ分母・同じ母集団とは限らない。各図とn列を対応付けて読む。
     grouped = defaultdict(list)
     for row in rows:
         grouped[row["L"], row["target_phi"]].append(row)
@@ -216,14 +264,22 @@ def summarize(rows, config):
             row["spanning_ci_low"], row["spanning_ci_high"] = wilson(len(connected), len(valid))
             # With the specified electrode rule, absent contact carries no terminal current.
             # Keep the engine's undefined raw value, but count that realization as G=0 here.
+            # 注意：n_conductanceは接点が両面にある試料数。
+            # 直後のconductance_meanは全validを対象とするため、主平均Gの分母はn_valid。
             row["n_conductance"] = len(measured)
+            # 全正常試料を等重みで平均する。非貫通G=0を含め、接点なしもこの電極規約で0を与える。
+            # rawの接点なしGは改変しない。失敗試料はvalidに含まず、除外件数を別に残す。
             row["conductance_mean"], row["conductance_se"] = mean_se([
                 0.0 if r["status"] == "missing_electrode_contact" else r["effective_conductance"] for r in valid
             ])
             row["conductance_contact_mean"], row["conductance_contact_se"] = mean_se([r["effective_conductance"] for r in measured])
+            # 抵抗は導通試料に限定。非貫通の∞を有限抵抗分布に混ぜない。
+            # 中央値・IQRは条件付き分布であり、全試料平均Gの逆数とは一般に一致しない。
             ratios = [r["resistance_ratio"] for r in connected]
             for name, quantile in (("resistance_q25", 0.25), ("resistance_median", 0.5), ("resistance_q75", 0.75)):
                 row[name] = float(np.quantile(ratios, quantile)) if ratios else None
+            # 通電割合とQも導通試料内の平均。枝数で重み付けせず1試料1観測で集計する。
+            # 低占有率では少数の偶然貫通した試料だけが対象となるため、n_connectedと併せて読む。
             for metric in ("active_fraction_1e12", "active_fraction_1e10", "active_fraction_1e8", "power_participation_fraction"):
                 row[metric+"_mean"], row[metric+"_se"] = mean_se([r[metric] for r in connected])
             row["contacts_high_mean"], _ = mean_se([r["high_count"] for r in valid])
@@ -234,6 +290,9 @@ def summarize(rows, config):
 
 
 def export(root, rows, config):
+    # 役割：試料別CSVと条件別集計CSVを一時ファイル経由で更新する。
+    # 入力：root、rows、config。戻り値はなし。入力ハッシュ辞書はCSV列から除く。
+    # 2つのCSVを一括の原子的操作で更新するわけではない。試料JSONが個別の保存記録。
     for filename, values in (("resistance_samples.csv", rows), ("resistance_summary.csv", summarize(rows, config))):
         if not values:
             continue
@@ -247,6 +306,10 @@ def export(root, rows, config):
 
 
 def run(config, root, generator, retry_failed=False, analyze_only=False):
+    # 役割：一括実験を順次実行し、既存の試料JSONを使って中断後に再開する。
+    # 入力：設定、出力先、生成器、失敗再試行フラグ、集計のみフラグ。戻り値：状態別件数。
+    # コード・生成器・設定のハッシュが変われば同じ出力先での継続を拒否する。
+    # コメント追加でもファイルハッシュは変わるので、進行中の実験は元の実行版で再開する。
     root.mkdir(parents=True, exist_ok=True)
     source = Path(__file__)
     try:
@@ -261,6 +324,8 @@ def run(config, root, generator, retry_failed=False, analyze_only=False):
     with output_lock(root):
         if marker.exists():
             recorded = json.loads(marker.read_text(encoding="utf-8"))
+            # 計算処理が同じでも、コメント追加でdriver/solverのファイルハッシュは変化する。
+            # 既存出力の継続は元版を使い、新しい版の計算は別出力先へ保存して来歴を守る。
             for key in ("config", "driver_sha256", "solver_sha256", "generator_sha256"):
                 if recorded[key] != identity[key]:
                     raise ValueError(f"Study {key} changed; use the original environment or a new output")
@@ -274,6 +339,8 @@ def run(config, root, generator, retry_failed=False, analyze_only=False):
             destination = root / "cases" / case["case_id"] / "result.json"
             previous = json.loads(destination.read_text(encoding="utf-8")) if destination.is_file() else None
             failure = previous and previous["status"] in {"generation_incomplete", "generation_error", "analysis_error"}
+            # 保存済みの成功・非貫通結果は再計算せず利用する。失敗だけ明示指定で再試行する。
+            # ランダムなattempt名は保存先の衝突回避用であり、シミュレーションのseedとは別。
             if previous and not (failure and retry_failed and not analyze_only):
                 rows.append(previous)
                 continue
@@ -298,6 +365,9 @@ def run(config, root, generator, retry_failed=False, analyze_only=False):
 
 
 def main():
+    # 役割：一括実験のCLIを解釈し、予定件数・完了状態を出力する。
+    # 入力：--config、--output、--generator、任意の再試行・集計のみ指定。
+    # 生成または解析の失敗があれば終了コード1。非貫通は正常な物理結果なので失敗に含めない。
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)

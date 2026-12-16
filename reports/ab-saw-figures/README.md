@@ -136,3 +136,19 @@ python reports/ab-saw-figures/plot_mean_field_samples.py \
 - `08_ab_saw_vs_mean_field_with_samples_r050`：`--ab-saw-paired` を指定すると出力。等混合・多重結合許可のAB-SAW、同混合比の平均場理論と平均場試料を、全分子を分母とした割合で比べる。平均場試料はAB-SAWのpの測定範囲内に表示する。資料のr=0.3の比較には同混合比のAB-SAWデータが必要。
 
 点は条件ごとの平均。縦の誤差棒は標準誤差。平均場の点には `Pmax_mean` と `Pmax_se` を使う。出力は `reports/ab-saw-figures/figures/erato_trace/` のPNGとSVG。
+
+
+### 混合比と臨界末端結合率（資料8頁右）
+
+`plot_critical_conversion_vs_mixing_ratio.py` は、平均場の理論曲線とAB-SAW試料の有限サイズピークを同じ図に描く。`--paired` に実行設定の混合比と比較用試料CSVを指定する。
+
+```bash
+project="/mnt/c/Users/takak/Documents/ChatGPT/ネットワーク科学・複雑ネットワーク"
+python reports/ab-saw-figures/plot_critical_conversion_vs_mixing_ratio.py \
+  --paired 0.5 "$project/slides/paired_samples.csv" \
+  --font "/mnt/c/Windows/Fonts/YuGothM.ttc"
+```
+
+サイズ・目標占有率ごとに、多重結合許可の `cluster_weighted_excl_one_allow` を試料間で平均する。その平均が最大の測定点を選び、同じ測定点での `p_allow` の平均をプロットする。走査端や同率の最大値は、ピーク位置を確定できないためエラーにする。縦軸の値は有限サイズのピーク位置であり、無限サイズの臨界点には外挿していない。
+
+別の混合比で同じ列構成の試料CSVを取得したら、混合比とパスの組を `--paired` で追加できる。出力は `figures/erato_trace/08_critical_conversion_vs_mixing_ratio.{png,svg}`。

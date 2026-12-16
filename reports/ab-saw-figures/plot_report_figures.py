@@ -1,0 +1,185 @@
+"""Regenerate the report figures from the two trial-level CSV files."""
+import argparse
+import csv
+from io import TextIOWrapper
+import math
+from collections import defaultdict
+from pathlib import Path
+from statistics import mean, stdev
+from zipfile import BadZipFile, ZipFile
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib import font_manager
+
+
+SIZES = (32, 64, 128)
+PHIS = tuple(i / 100 for i in range(10, 71))
+CONDITIONS = (
+    ("allow", "多重結合を許可", "#216186", "o"),
+    ("ban", "多重結合を禁止", "#b04b26", "^"),
+)
+INPUT_FILES = ("paired_samples.csv", "cycle46_samples.csv")
+
+
+def load_trials(stream, name):
+    """Group trials by size and target occupancy, with exactly 100 unique seeds."""
+    groups = defaultdict(dict)
+    for row in csv.DictReader(stream):
+        key = int(row["L"]), round(float(row["target_phi"]), 2)
+        seed = int(row["seed"])
+        if seed in groups[key]:
+            raise ValueError(f"Duplicate trial in {name}: {key}, {seed}")
+        groups[key][seed] = row
+    expected = {(size, phi) for size in SIZES for phi in PHIS}
+    if groups.keys() != expected or any(len(rows) != 100 for rows in groups.values()):
+        raise ValueError(f"Unexpected condition or trial count: {name}")
+    return groups
+
+
+def load_inputs(data_dir, archive_path):
+    if archive_path is None:
+        tables = []
+        for name in INPUT_FILES:
+            with (data_dir / name).open(encoding="utf-8-sig", newline="") as stream:
+                tables.append(load_trials(stream, name))
+        return tables
+
+    tables = []
+    with ZipFile(archive_path) as archive:
+        for name in INPUT_FILES:
+            entry = f"data/{name}"
+            if archive.namelist().count(entry) != 1:
+                raise ValueError(f"{archive_path.name} must contain exactly one {entry}")
+            with archive.open(entry) as raw, TextIOWrapper(raw, encoding="utf-8-sig", newline="") as stream:
+                tables.append(load_trials(stream, name))
+    return tables
+
+
+def mean_se(values):
+    """The standard error uses the sample SD with denominator n−1."""
+    if len(values) < 2 or not all(math.isfinite(v) for v in values):
+        raise ValueError("Need at least two finite observations")
+    return mean(values), stdev(values) / math.sqrt(len(values))
+
+
+def setup_font(font_path):
+    if font_path:
+        font_manager.fontManager.addfont(font_path)
+        font = font_manager.FontProperties(fname=font_path).get_name()
+    else:
+        installed = set(font_manager.get_font_names())
+        candidates = ("Yu Gothic", "Noto Sans CJK JP", "Noto Sans JP", "IPAexGothic",
+                      "Hiragino Sans", "Meiryo")
+        font = next((name for name in candidates if name in installed), None)
+        if font is None:
+            raise SystemExit("Install a Japanese font or provide --font PATH.")
+    matplotlib.rcParams.update({"font.family": font, "axes.unicode_minus": False,
+                                 "axes.spines.top": False, "axes.spines.right": False,
+                                 "axes.labelcolor": "#172f40", "text.color": "#172f40",
+                                 "font.size": 11, "pdf.fonttype": 42,
+                                 "svg.fonttype": "path"})
+
+
+def save(fig, out, name, title, legend_ax):
+    fig.suptitle(title, fontsize=17, fontweight="bold")
+    legend_ax.legend(frameon=False, fontsize=9)
+    for ax in fig.axes:
+        ax.grid(axis="y", alpha=.16)
+    for suffix in ("png", "svg"):
+        fig.savefig(out / f"{name}.{suffix}", dpi=200)
+    plt.close(fig)
+
+
+def structural_figures(groups, out):
+    specifications = (
+        ("01_bond_fraction", "目標占有率と末端結合率", "p", 100, "末端結合率 (%)", False),
+        ("02_largest_component", "末端結合率と最大連結成分割合", "Pmax", 100,
+         "最大連結成分割合 (%)", True),
+        ("03_weighted_cluster", "目標占有率と加重平均クラスターサイズ",
+         "cluster_weighted_excl_one", 1, "加重平均サイズ (分子)", False),
+    )
+    for name, title, field, factor, ylabel, use_p in specifications:
+        fig, axes = plt.subplots(1, 3, figsize=(12, 3.9), sharey=True, layout="constrained")
+        for size, ax in zip(SIZES, axes):
+            for condition, label, color, marker in CONDITIONS:
+                x, y, error = [], [], []
+                for phi in PHIS:
+                    trials = groups[size, phi].values()
+                    avg, se = mean_se([factor * float(row[f"{field}_{condition}"])
+                                       for row in trials])
+                    x.append(mean(100 * float(row[f"p_{condition}"]) for row in trials)
+                             if use_p else phi)
+                    y.append(avg)
+                    error.append(se)
+                ax.errorbar(x, y, yerr=error, fmt=marker, markersize=3.4,
+                            linewidth=.8, capsize=1.5, color=color, label=label)
+                if field == "cluster_weighted_excl_one":
+                    peak = max(range(len(y)), key=y.__getitem__)
+                    ax.scatter(x[peak], y[peak], s=90, facecolors="none", edgecolors=color)
+            ax.set(title=f"L = {size}", xlabel="平均末端結合率 (%)" if use_p else "目標占有率")
+            if field == "cluster_weighted_excl_one":
+                ax.set_xlim(.33, .58)
+                ax.set_ylim(0, max(ax.get_ylim()[1], 0))
+        axes[0].set_ylabel(ylabel)
+        save(fig, out, name, title, axes[0])
+
+
+def cycle_figure(groups, out):
+    """Calculate each sample's regional density before averaging over samples."""
+    fig, axes = plt.subplots(1, 2, figsize=(12, 3.9), layout="constrained")
+    for cycle, ax in zip((4, 6), axes):
+        for region, label, color, marker in (
+            ("largest", "最大成分内", "#216186", "o"),
+            ("outside", "最大成分外", "#b04b26", "^"),
+        ):
+            xs, ys, errors = [], [], []
+            for phi in PHIS:
+                values = []
+                for row in groups[128, phi].values():
+                    n, n1 = int(row["N"]), int(row["N1"])
+                    denominator = n1 if region == "largest" else n - n1
+                    if denominator > 0:
+                        values.append(100 * int(row[f"C{cycle}_{region}"]) / denominator)
+                if len(values) >= 2:
+                    avg, se = mean_se(values)
+                    xs.append(phi)
+                    ys.append(avg)
+                    errors.append(se)
+            ax.errorbar(xs, ys, yerr=errors, fmt=marker, markersize=3.4,
+                        linewidth=.8, capsize=1.5, color=color, label=label)
+        ax.set(title=f"C{cycle}", xlabel="目標占有率", ylabel="閉路数 (個 / 100分子)")
+    save(fig, out, "04_cycle_density", "最大連結成分内外の C4・C6 密度 (L = 128)", axes[0])
+
+
+def main():
+    here = Path(__file__).resolve().parent
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--data", type=Path, default=here / "data",
+                        help="Directory containing paired_samples.csv and cycle46_samples.csv")
+    source.add_argument("--archive", type=Path, help="ABSAW_figures_code.zip containing the CSVs")
+    parser.add_argument("--output", type=Path, default=here / "figures")
+    parser.add_argument("--font", type=Path, help="Japanese TTF, TTC or OTF file")
+    args = parser.parse_args()
+    try:
+        paired, cycles = load_inputs(args.data, args.archive)
+    except (OSError, ValueError, BadZipFile) as error:
+        parser.error(str(error))
+    for key, rows in paired.items():
+        if rows.keys() != cycles[key].keys():
+            raise ValueError(f"Trial keys do not match: {key}")
+        for row in rows.values():
+            if row["_merge"] != "both" or row["N_allow"] != row["N_ban"]:
+                raise ValueError(f"Incomplete pair or inconsistent molecule count: {key}")
+            if float(row["actual_phi_allow"]) != float(row["actual_phi_ban"]):
+                raise ValueError(f"Actual occupancies do not match: {key}")
+    args.output.mkdir(parents=True, exist_ok=True)
+    setup_font(args.font)
+    structural_figures(paired, args.output)
+    cycle_figure(cycles, args.output)
+
+
+if __name__ == "__main__":
+    main()

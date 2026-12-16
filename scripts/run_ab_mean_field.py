@@ -2,6 +2,7 @@
 """設定した結合率で4腕AB平均場の有限サイズ試料を生成する。"""
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack
 import csv
 from datetime import datetime, timezone
@@ -9,6 +10,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import gzip
 import hashlib
 import json
+from functools import partial
 from itertools import product
 from pathlib import Path
 import random
@@ -136,10 +138,30 @@ def write_record(stream, writer, row):
     return writer
 
 
-def run(config, source, output):
+def generate_condition(parameters, seed, sample_count, edge_writer=None):
+    """1条件の全試料を生成する。条件間は独立して別プロセスで実行できる。"""
+    n, r, p = parameters
+    n_a, bonds = resolve_condition(n, r, p)
+    condition = {"model": MODEL, "N": n, "r_target": str(r), "p_target": str(p)}
+    samples = []
+    for i in range(sample_count):
+        seed_i = trial_seed(seed, n, r, p, i)
+        case_id = f"N{n}_r{r}_p{p}_i{i:06d}"
+        result = simulate(n, n_a, bonds, seed_i, edge_writer, case_id)
+        samples.append({**condition, "case_id": case_id, "sample_index": i, "seed": seed_i, **result})
+    return condition, samples
+
+
+def run(config, source, output, workers=1):
     """試料CSV・条件別集計・設定を保存する。完了の記録は最後に書く。"""
+    if workers < 1:
+        raise ValueError("workers は1以上で指定してください")
+    if workers > 1 and config["save_bonds"]:
+        raise ValueError("結合一覧を保存する場合は --workers 1 で実行してください")
     output.mkdir(parents=True, exist_ok=False)
     (output/"config.json").write_bytes(source)
+    conditions = list(product(config["molecule_counts"], config["mixing_ratios"], config["target_ps"]))
+    effective_workers = min(workers, len(conditions))
     count = 0
     with ExitStack() as stack:
         sample_file = stack.enter_context((output/"samples.csv").open("w", encoding="utf-8", newline=""))
@@ -150,20 +172,23 @@ def run(config, source, output):
             edge_writer = csv.writer(edges)
             edge_writer.writerow(("case_id", "bond_id", "endpoint_a", "endpoint_b", "molecule_a", "molecule_b"))
         sample_writer = summary_writer = None
-        for n, r, p in product(config["molecule_counts"], config["mixing_ratios"], config["target_ps"]):
-            n_a, bonds = resolve_condition(n, r, p)
-            condition = {"model": MODEL, "N": n, "r_target": str(r), "p_target": str(p)}
-            samples = []
-            for i in range(config["samples_per_condition"]):
-                seed = trial_seed(config["seed"], n, r, p, i)
-                case_id = f"N{n}_r{r}_p{p}_i{i:06d}"
-                result = simulate(n, n_a, bonds, seed, edge_writer, case_id)
-                row = {**condition, "case_id": case_id, "sample_index": i, "seed": seed, **result}
+        generate = partial(generate_condition, seed=config["seed"],
+                           sample_count=config["samples_per_condition"])
+        if effective_workers > 1:
+            pool = stack.enter_context(ProcessPoolExecutor(max_workers=effective_workers))
+            # 計算は並行に行い、CSVは親プロセスが設定順に書き出す。
+            results = pool.map(generate, conditions)
+        else:
+            results = (generate(condition, edge_writer=edge_writer) for condition in conditions)
+        for j, (condition, samples) in enumerate(results, 1):
+            for row in samples:
                 sample_writer = write_record(sample_file, sample_writer, row)
-                samples.append(row)
-                count += 1
+            count += len(samples)
             summary_writer = write_record(summary_file, summary_writer, summarize(condition, samples))
+            print(f"[{j}/{len(conditions)}] N={condition['N']} r={condition['r_target']} "
+                  f"p={condition['p_target']}: {len(samples)} samples", flush=True)
     metadata = {"status": "completed", "model": MODEL, "samples": count,
+                "workers": effective_workers, "conditions": len(conditions),
                 "python": sys.version.split()[0], "code_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                 "config_sha256": hashlib.sha256(source).hexdigest()}
     (output/"run_metadata.json").write_text(json.dumps(metadata, indent=2)+"\n", encoding="utf-8")
@@ -175,12 +200,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT/"configs/experiments/ab-mean-field.json")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--workers", type=int, default=1, help="条件を同時に計算するプロセス数")
     args = parser.parse_args()
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     output = args.output or ROOT/"data"/"ab-mean-field"/stamp
     try:
         config, source = load_config(args.config)
-        count = run(config, source, output)
+        count = run(config, source, output, workers=args.workers)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(f"{count} samples: {output.resolve()}")

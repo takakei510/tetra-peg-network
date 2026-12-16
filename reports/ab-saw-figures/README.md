@@ -89,6 +89,16 @@ python scripts/run_ab_mean_field.py --config configs/experiments/ab-mean-field.j
 
 初期設定は5,000分子、混合比0.3・0.5、末端結合率9点、各20試料で計360試料。条件を変えるときはconfigを複製して次の項目を編集し、実行時にそのファイルを指定する。
 
+各条件100試料の設定も用意してある。次のコマンドはVS CodeのWSLターミナルで6並列にし、18条件で計1,800試料を生成する。
+
+```bash
+python scripts/run_ab_mean_field.py \
+  --config configs/experiments/ab-mean-field-100.json \
+  --workers 6
+```
+
+条件単位に最大6プロセスで計算し、1つの実行フォルダへ集約する。並列数はseedやCSVの行順を変えない。試料ごとの結合一覧を保存する設定では `--workers 1` を使う。
+
 | 設定 | 意味 |
 |---|---|
 | `model` | 平均場ランナーの識別子 `ab_mean_field` |

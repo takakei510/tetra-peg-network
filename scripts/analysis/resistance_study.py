@@ -115,12 +115,16 @@ def extras(cores, bonds, branches, settings, summary):
                            shape=(len(cores), len(cores))).tocsr()
     _, labels = connected_components(adjacency, directed=False)
     result["largest_fraction"] = float(np.bincount(labels).max() / len(cores))
+    # largest_fraction は分子を分母とする構造量 N1/N。以下の通電指標は全成立結合を分母とする。
+    # 非導通の通電指標は欠測で返すため、図4・5の平均にゼロとして混ざらない。
     if summary["status"] != "connected":
         return result
     current_scale = (settings["voltage_high"] - settings["voltage_low"]) / settings["branch_resistance"]
     # 電圧やR0の単位に依存しないよう、基準電流ΔV/R0で絶対電流を割る。
     # 閾値は総電極電流に対する比ではない。各試料の全成立結合E本が配列の分母となる。
     normalized = np.array([abs(branch[3]) / current_scale for branch in branches])
+    # 各閾値で真偽値の平均を取ると「閾値を超えた枝数 / 全枝数」になる。判定は厳密に >。
+    # 例えば100枝中20枝が閾値超えなら 0.20。負電流も絶対値で判定し、無電流枝も分母に入る。
     for exponent in (12, 10, 8):
         result[f"active_fraction_1e{exponent}"] = float(np.mean(normalized > 10.0**-exponent))
     # Scaling the powers first avoids overflow and leaves the participation ratio unchanged.
@@ -128,8 +132,13 @@ def extras(cores, bonds, branches, settings, summary):
     # w_e=P_e/ΣP_eとするとQ=1/(EΣw_e²)=(ΣP_e)²/(EΣP_e²)。
     # E本が等しく散逸すればQ=1、1本のみならQ=1/E。独立な電気経路の本数ではない。
     powers = np.square(normalized)
+    # w_e は試料の総散逸電力のうち枝 e が担う割合。Σw_e=1。
+    # 例えば100枝中20枝が均等に散逸し、残りがゼロなら、Σw_e²=1/20 なので Q=0.20。
+    # 同じ20枝でも数本に散逸が集中すると Σw_e² が増え、Q は0.20より小さくなる。
     weights = powers / powers.sum()
     result["power_participation_fraction"] = float(1 / (len(bonds) * np.dot(weights, weights)))
+    # 流入・流出の差を流入量で割った無次元の診断値。導通時だけ計算する。
+    # これは電極間の総電流収支を測る。内部ノードごとのKCL残差や電力収支はソルバー側で別に検査する。
     result["terminal_relative_error"] = abs(summary["current_in"] - summary["current_out"]) / summary["current_in"]
     return result
 
@@ -246,6 +255,8 @@ def summarize(rows, config):
     # 入力：rowsとconfig。戻り値：条件別辞書のリスト。失敗・未実施も件数で記録する。
     # 主平均Gは全正常試料、抵抗四分位・通電割合・Qは導通試料のみが対象。
     # どの量も同じ分母・同じ母集団とは限らない。各図とn列を対応付けて読む。
+    # 集計キーは (L, target_phi)。CSVの actual_phi は実際に配置した格子点割合を記録する別の列。
+    # 同じ条件内の1 seed を1観測とし、結合1本を1試料には数えない。
     grouped = defaultdict(list)
     for row in rows:
         grouped[row["L"], row["target_phi"]].append(row)
@@ -253,6 +264,9 @@ def summarize(rows, config):
     for size in sorted(config["sizes"]):
         for percent in sorted(config["phi_percent"]):
             group = grouped[size, percent/100]
+            # valid は正常に状態を判定できた全試料。電極に接点がない試料もここに入る。
+            # connected は両電極間に経路がある試料、measured は両面に接点がある試料（非貫通も含む）。
+            # 未実行の試料は group に入らず、生成・解析失敗は group には入るが valid に入らない。
             valid = [r for r in group if r["status"] in {"connected", "disconnected", "missing_electrode_contact"}]
             connected = [r for r in valid if r["status"] == "connected"]
             measured = [r for r in valid if r["status"] != "missing_electrode_contact"]
@@ -261,6 +275,8 @@ def summarize(rows, config):
                    "n_contact_missing": len(valid)-len(measured), "n_failed": len(group)-len(valid),
                    "n_pending": len(config["seeds"])-len(group),
                    "spanning_fraction": len(connected)/len(valid) if valid else None}
+            # 図1は n_connected/n_valid。接点なしは分母に入り、成功数には入らない。
+            # 例えば正常100、導通37なら貫通率0.37で、Wilson区間にも試行数100を渡す。
             row["spanning_ci_low"], row["spanning_ci_high"] = wilson(len(connected), len(valid))
             # With the specified electrode rule, absent contact carries no terminal current.
             # Keep the engine's undefined raw value, but count that realization as G=0 here.
@@ -272,16 +288,25 @@ def summarize(rows, config):
             row["conductance_mean"], row["conductance_se"] = mean_se([
                 0.0 if r["status"] == "missing_electrode_contact" else r["effective_conductance"] for r in valid
             ])
+            # 接点条件付き平均の分母は n_conductance。両面に接点がある非貫通試料の G=0 も含む。
+            # 電極に接点がないことの影響を確認する補助指標で、図2の主平均とは別の列に保存する。
             row["conductance_contact_mean"], row["conductance_contact_se"] = mean_se([r["effective_conductance"] for r in measured])
             # 抵抗は導通試料に限定。非貫通の∞を有限抵抗分布に混ぜない。
             # 中央値・IQRは条件付き分布であり、全試料平均Gの逆数とは一般に一致しない。
             ratios = [r["resistance_ratio"] for r in connected]
+            # 図3の縦の範囲は試料分布の25〜75パーセンタイル。50パーセンタイルが中央値。
+            # 導通数が0なら欠測、1なら3つの分位点は同じ値になる。下段の導通試料数を併せて読む。
             for name, quantile in (("resistance_q25", 0.25), ("resistance_median", 0.5), ("resistance_q75", 0.75)):
                 row[name] = float(np.quantile(ratios, quantile)) if ratios else None
             # 通電割合とQも導通試料内の平均。枝数で重み付けせず1試料1観測で集計する。
             # 低占有率では少数の偶然貫通した試料だけが対象となるため、n_connectedと併せて読む。
             for metric in ("active_fraction_1e12", "active_fraction_1e10", "active_fraction_1e8", "power_participation_fraction"):
+                # 図4・5は先に1試料ずつ割合を求め、次に導通試料を等重みで平均する。
+                # 例えば E=10で割合0.2、E=100で割合0.6 の2試料なら、図に出る平均は0.4。
+                # 結合をまとめて数える (2+60)/(10+100) とは別の測定量。
                 row[metric+"_mean"], row[metric+"_se"] = mean_se([r[metric] for r in connected])
+            # 電極接点数は正常試料すべてで平均する。接点なしの試料では該当する面の個数0も含む。
+            # 残差の最大値は導通試料のみを対象とし、導通試料がなければ欠測のままにする。
             row["contacts_high_mean"], _ = mean_se([r["high_count"] for r in valid])
             row["contacts_low_mean"], _ = mean_se([r["low_count"] for r in valid])
             row["terminal_relative_error_max"] = max((r["terminal_relative_error"] for r in connected), default=None)

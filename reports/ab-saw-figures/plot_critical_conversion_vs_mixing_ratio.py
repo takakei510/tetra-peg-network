@@ -13,7 +13,7 @@ from plot_report_figures import plt, setup_font
 HERE = Path(__file__).resolve().parent
 
 
-def read_peaks(path, ratio, *, size_filter=None, skip_unbracketed=False):
+def read_peaks(path, ratio, *, size_filter=None, skip_unbracketed=False, use_actual_phi=False):
     """サイズごとに、平均S_finが最大の目標占有率とその点の平均pを返す。"""
     groups = defaultdict(dict)
     with path.open(encoding="utf-8-sig", newline="") as stream:
@@ -27,13 +27,16 @@ def read_peaks(path, ratio, *, size_filter=None, skip_unbracketed=False):
             seed = int(row["seed"])
             p = float(row["p_allow"])
             s_fin = float(row["cluster_weighted_excl_one_allow"])
+            # ピークの探索は目標占有率ごとに行い、横軸が占有率の図では同じ条件の実値を使う。
+            plotted_phi = float(row["actual_phi_allow"]) if use_actual_phi else phi
             if (size <= 0 or not 0 < phi <= 1 or not 0 <= p <= 1
+                    or not 0 < plotted_phi <= 1
                     or not isfinite(s_fin) or s_fin < 0):
                 raise ValueError(f"{path}: 不正な値 (L={size}, 目標占有率={phi}, seed={seed})")
             trials = groups[size, phi]
             if seed in trials:
                 raise ValueError(f"{path}: 試料が重複 (L={size}, 目標占有率={phi}, seed={seed})")
-            trials[seed] = p, s_fin
+            trials[seed] = p, s_fin, plotted_phi
 
     if not groups:
         raise ValueError(f"{path}: 試料がありません")
@@ -42,14 +45,16 @@ def read_peaks(path, ratio, *, size_filter=None, skip_unbracketed=False):
     for (size, phi), trials in sorted(groups.items()):
         if len(trials) < 2:
             raise ValueError(f"{path}: 各条件に2試料以上が必要 (L={size}, 目標占有率={phi})")
-        by_size[size].append((phi, mean(p for p, _ in trials.values()),
-                              mean(s for _, s in trials.values())))
+        values = trials.values()
+        by_size[size].append((phi, mean(p for p, _, _ in values),
+                              mean(s for _, s, _ in values),
+                              mean(actual for _, _, actual in values)))
 
     peaks = {}
     for size, sweep in by_size.items():
         # 走査の端で最大ならピークを挟めていない。最大値が同率のときも確定しない。
-        largest = max(s for _, _, s in sweep)
-        indices = [i for i, (_, _, s) in enumerate(sweep) if s == largest]
+        largest = max(s for _, _, s, _ in sweep)
+        indices = [i for i, (_, _, s, _) in enumerate(sweep) if s == largest]
         if len(indices) != 1 or not 0 < indices[0] < len(sweep) - 1:
             message = f"{path}: ピークを一意に挟めていません (r={ratio:g}, L={size})"
             if skip_unbracketed:
@@ -57,7 +62,7 @@ def read_peaks(path, ratio, *, size_filter=None, skip_unbracketed=False):
                 print(f"作図から除外: {message}; 最大値の目標占有率={positions}")
                 continue
             raise ValueError(message)
-        phi, p, _ = sweep[indices[0]]
+        _, p, _, phi = sweep[indices[0]]
         peaks[size] = phi, p
     return peaks
 
@@ -113,6 +118,30 @@ def draw_reference(peaks, output, size):
     save(fig, output, "08_critical_conversion_vs_mixing_ratio_reference")
 
 
+def draw_occupancy_panels(peaks, output, size):
+    """資料9頁の2図を、有限サイズのピーク位置から作図する。"""
+    points = [(r, *values[size]) for r, values in sorted(peaks.items()) if size in values]
+    ratios, phis, _ = zip(*points)
+    # 資料の右図に合わせ、A分子が少数派または等混合の側を混合比順に結ぶ。
+    branch = [(phi, p) for r, phi, p in points if r <= .5]
+    fig, (left, right) = plt.subplots(1, 2, figsize=(9, 4.5), sharex=True,
+                                     layout="constrained")
+    style = dict(color="#ad4257", linewidth=1.25, markersize=4.4, marker="o")
+    left.plot(phis, ratios, **style)
+    right.plot(*zip(*branch), **style)
+    for ax in (left, right):
+        ax.set_xlabel(r"ピーク位置の占有率 $\phi_{\mathrm{peak}}$")
+        ax.grid(alpha=.16, linewidth=.55)
+        for spine in ax.spines.values():
+            spine.set_visible(True)
+            spine.set_color("#666666")
+    left.set(title="占有率と混合比", ylabel=r"混合比率 $r$")
+    right.set(title=r"占有率と末端結合率（$r\leq0.5$）",
+              ylabel=r"ピーク位置の末端結合率 $p_{\mathrm{peak}}$")
+    fig.suptitle(f"AB-SAW  L = {size}")
+    save(fig, output, "09_peak_occupancy_mixing_ratio_and_conversion")
+
+
 def main():
     """混合比とCSVの組を受け取り、集計と作図を実行する。"""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -120,11 +149,15 @@ def main():
                         help="各CSVの目標混合比とパス。混合比が複数ある場合は繰り返す")
     parser.add_argument("--reference-size", type=int, metavar="L",
                         help="資料に合わせた形式で、指定サイズのみ描く")
+    parser.add_argument("--occupancy-panels", action="store_true",
+                        help="資料9頁に対応する占有率の2図を出力する")
     parser.add_argument("--skip-unbracketed", action="store_true",
                         help="走査端や同率最大の条件を表示して作図から除外する")
     parser.add_argument("--font")
     parser.add_argument("--output", type=Path, default=HERE / "figures" / "erato_trace")
     args = parser.parse_args()
+    if args.occupancy_panels and args.reference_size is None:
+        parser.error("--occupancy-panels には --reference-size が必要です")
     peaks = {}
     try:
         for raw_ratio, name in args.paired:
@@ -133,20 +166,26 @@ def main():
                 raise ValueError("混合比は0と1の間で指定し、同じ混合比を繰り返さないでください")
             # 比較CSVに混合比列がないため、実行設定で確認した値を引数から受け取る。
             peaks[ratio] = read_peaks(Path(name), ratio, size_filter=args.reference_size,
-                                     skip_unbracketed=args.skip_unbracketed)
+                                     skip_unbracketed=args.skip_unbracketed,
+                                     use_actual_phi=args.occupancy_panels)
         if not any(peaks.values()):
             raise ValueError("作図できるピークがありません")
+        if args.occupancy_panels and not any(r <= .5 and values for r, values in peaks.items()):
+            raise ValueError("右図の作図には r <= 0.5 のピークが必要です")
     except (OSError, ValueError, KeyError) as exc:
         parser.error(str(exc))
     setup_font(args.font)
     args.output.mkdir(parents=True, exist_ok=True)
-    if args.reference_size is None:
+    if args.occupancy_panels:
+        draw_occupancy_panels(peaks, args.output, args.reference_size)
+    elif args.reference_size is None:
         draw(peaks, args.output)
     else:
         draw_reference(peaks, args.output, args.reference_size)
+    phi_name = "actual_phi_peak" if args.occupancy_panels else "target_phi_peak"
     for ratio, values in sorted(peaks.items()):
         for size, (phi, p) in values.items():
-            print(f"r={ratio:g}  L={size}  target_phi_peak={phi:.6f}  p_peak={p:.6f}")
+            print(f"r={ratio:g}  L={size}  {phi_name}={phi:.6f}  p_peak={p:.6f}")
     print(f"Figures: {args.output.resolve()}")
 
 

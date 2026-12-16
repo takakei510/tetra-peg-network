@@ -92,44 +92,73 @@ def save(fig, out, name, title, legend_ax):
     plt.close(fig)
 
 
-def structural_figures(groups, out):
+def structural_series(groups, size, condition, field, factor, use_p):
+    x, y, y_se = [], [], []
+    x_se = [] if field == "S1" else None
+    for phi in PHIS:
+        trials = groups[size, phi].values()
+        if field == "S1":
+            # Compute the occupied volume of the largest component per trial.
+            values = [factor * float(row[f"actual_phi_{condition}"]) * float(row[f"Pmax_{condition}"])
+                      for row in trials]
+        else:
+            values = [factor * float(row[f"{field}_{condition}"]) for row in trials]
+        avg, se = mean_se(values)
+        y.append(avg)
+        y_se.append(se)
+        if field == "S1":
+            avg_p, se_p = mean_se([100 * float(row[f"p_{condition}"]) for row in trials])
+            x.append(avg_p)
+            x_se.append(se_p)
+        else:
+            x.append(mean(100 * float(row[f"p_{condition}"]) for row in trials) if use_p else phi)
+    return x, y, x_se, y_se
+
+
+def draw_structural_panel(ax, size, series, use_p, show_peaks):
+    peaks = []
+    for (_, label, color, marker), (x, y, x_se, y_se) in zip(CONDITIONS, series):
+        ax.errorbar(x, y, xerr=x_se, yerr=y_se, fmt=marker, markersize=3.4,
+                    linewidth=.8, capsize=1.5, color=color, label=label)
+        if show_peaks:
+            peak = max(range(len(y)), key=y.__getitem__)
+            peaks.append(x[peak])
+            ax.scatter(x[peak], y[peak], s=124, facecolors="none",
+                       edgecolors=color, linewidths=1.6, zorder=5)
+    ax.set(title=f"L = {size}", xlabel="平均末端結合率 (%)" if use_p else "目標占有率")
+    if show_peaks:
+        allow, ban = peaks
+        ax.set_title(f"L = {size}\nピーク：許可 {allow:.2f} ／ 禁止 {ban:.2f}",
+                     fontsize=11, pad=9)
+        ax.set_xlim(.33, .58)
+        ax.set_ylim(bottom=0)
+
+
+def structural_figures(groups, out, separate=False):
     specifications = (
         ("01_bond_fraction", "目標占有率と末端結合率", "p", 100, "末端結合率 (%)", False),
         ("02_largest_component", "末端結合率と最大連結成分割合", "Pmax", 100,
          "最大連結成分割合 (%)", True),
         ("03_weighted_cluster", "目標占有率と加重平均クラスターサイズ",
          "cluster_weighted_excl_one", 1, "加重平均サイズ (分子)", False),
+        ("05_largest_volume_vs_bonding", "末端結合率と最大連結成分の格子占有率",
+         "S1", 100, "最大連結成分の格子占有率 S1 (%)", True),
     )
     for name, title, field, factor, ylabel, use_p in specifications:
         show_peaks = field == "cluster_weighted_excl_one"
         fig, axes = plt.subplots(1, 3, figsize=(12, 4.4 if show_peaks else 3.9),
                                  sharey=not show_peaks, layout="constrained")
         for size, ax in zip(SIZES, axes):
-            peaks = []
-            for condition, label, color, marker in CONDITIONS:
-                x, y, error = [], [], []
-                for phi in PHIS:
-                    trials = groups[size, phi].values()
-                    avg, se = mean_se([factor * float(row[f"{field}_{condition}"])
-                                       for row in trials])
-                    x.append(mean(100 * float(row[f"p_{condition}"]) for row in trials)
-                             if use_p else phi)
-                    y.append(avg)
-                    error.append(se)
-                ax.errorbar(x, y, yerr=error, fmt=marker, markersize=3.4,
-                            linewidth=.8, capsize=1.5, color=color, label=label)
-                if show_peaks:
-                    peak = max(range(len(y)), key=y.__getitem__)
-                    peaks.append(x[peak])
-                    ax.scatter(x[peak], y[peak], s=124, facecolors="none",
-                               edgecolors=color, linewidths=1.6, zorder=5)
-            ax.set(title=f"L = {size}", xlabel="平均末端結合率 (%)" if use_p else "目標占有率")
-            if show_peaks:
-                allow, ban = peaks
-                ax.set_title(f"L = {size}\nピーク：許可 {allow:.2f} ／ 禁止 {ban:.2f}",
-                             fontsize=11, pad=9)
-                ax.set_xlim(.33, .58)
-                ax.set_ylim(bottom=0)
+            series = [structural_series(groups, size, cond, field, factor, use_p)
+                      for cond, *_ in CONDITIONS]
+            draw_structural_panel(ax, size, series, use_p, show_peaks)
+            if separate:
+                destination = out / "by_size" / f"L{size}"
+                destination.mkdir(parents=True, exist_ok=True)
+                single, single_ax = plt.subplots(figsize=(7.2, 4.8), layout="constrained")
+                draw_structural_panel(single_ax, size, series, use_p, show_peaks)
+                single_ax.set_ylabel(ylabel)
+                save(single, destination, name, title, single_ax)
         axes[0].set_ylabel(ylabel)
         save(fig, out, name, title, axes[0])
 
@@ -179,6 +208,8 @@ def main():
     source.add_argument("--archive", type=Path, help="ABSAW_figures_code.zip containing the CSVs")
     parser.add_argument("--output", type=Path, default=here / "figures")
     parser.add_argument("--font", type=Path, help="Japanese TTF, TTC or OTF file")
+    parser.add_argument("--separate", action="store_true",
+                        help="Also export size-specific figures under figures/by_size/")
     args = parser.parse_args()
     try:
         paired, cycles = load_inputs(args.data, args.archive)
@@ -194,7 +225,7 @@ def main():
                 raise ValueError(f"Actual occupancies do not match: {key}")
     args.output.mkdir(parents=True, exist_ok=True)
     setup_font(args.font)
-    structural_figures(paired, args.output)
+    structural_figures(paired, args.output, separate=args.separate)
     cycle_figure(cycles, args.output)
 
 

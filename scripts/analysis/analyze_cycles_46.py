@@ -23,6 +23,7 @@ REPO = Path(__file__).resolve().parents[2]
 VERSION = 'cycle46-v1'
 
 
+# 入力ファイルをブロック単位で読み、照合に使うSHA-256を返す。
 def digest(path):
     h = hashlib.sha256()
     with path.open('rb') as f:
@@ -30,12 +31,14 @@ def digest(path):
     return h.hexdigest()
 
 
+# 通常またはgzip圧縮のCSVを開き、列名をキーとする辞書を1行ずつ返す。
 def csv_rows(path):
     opener = gzip.open if path.suffix == '.gz' else open
     with opener(path, 'rt', encoding='utf-8-sig', newline='') as f:
         yield from csv.DictReader(f)
 
 
+# 元のCSVとgzip版のうち、実在する一方だけを選ぶ。
 def raw_path(folder, name):
     paths = [p for p in (folder/name, folder/(name+'.gz')) if p.is_file()]
     if len(paths) != 1:
@@ -43,6 +46,7 @@ def raw_path(folder, name):
     return paths[0]
 
 
+# 途中書込みのファイルを読まないよう、一時ファイルに書いてから置き換える。
 def write_json(path, obj):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix+'.tmp')
@@ -50,12 +54,14 @@ def write_json(path, obj):
     tmp.replace(path)
 
 
+# 集計結果の辞書一覧を、先頭行のキーを列順としてCSVに保存する。
 def write_csv(path, rows):
     if not rows: raise ValueError(f'Empty table: {path}')
     with path.open('w', encoding='utf-8-sig', newline='') as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
 
 
+# 末端IDとA・B型を検証し、分子グラフと幅優先探索による所属成分を作る。
 def graph(n, bonds):
     """Validate physical endpoint ownership and reconstruct components by BFS."""
     if n < 1: raise ValueError('N must be positive')
@@ -75,10 +81,12 @@ def graph(n, bonds):
         if a in types and b in types and types[a] == types[b]: raise ValueError('Non-AB bond')
         endpoints.update((ea, eb)); bids.add(bid)
         pairs[tuple(sorted((a,b)))] += 1
+    # 分子の隣接関係は1辺にまとめる。結合に使われた腕数は多重度を足して別に記録する。
     adjacent = [set() for _ in range(n)]; degrees = [0]*n
     for (a,b), k in pairs.items():
         adjacent[a].add(b); adjacent[b].add(a); degrees[a]+=k; degrees[b]+=k
     if max(degrees) > 4: raise ValueError('More than four bonded arms')
+    # 未訪問の分子から探索し、孤立分子も含めて同じ成分にIDを付ける。
     owner = [-1]*n; color = [-1]*n; clusters=[]
     for start in range(n):
         if owner[start] >= 0: continue
@@ -95,9 +103,10 @@ def graph(n, bonds):
     return adjacent,pairs,owner,clusters,degrees
 
 
+# 分子グラフ上の長さ4・6の単純閉路を列挙し、成分別の閉路数と参加結合を集計する。
 def count_cycles(n, bonds):
     adj,pairs,owner,rows,degrees=graph(n,bonds)
-    # Leaf removal on the SIMPLE projection preserves all simple cycles.
+    # 次数0・1の頂点を繰り返し除いても、単純閉路はすべて残る。
     live=set(range(n)); degree=[len(a) for a in adj]
     queue=deque(a for a in range(n) if degree[a]<2)
     while queue:
@@ -112,22 +121,26 @@ def count_cycles(n, bonds):
     participating={4:set(),6:set()}
     for start in sorted(live):
         path=[start]; visited={start}
+        # 現在の経路を深さ優先で伸ばし、長さ4または6で始点に戻る場合だけ閉路として数える。
         def dfs(a):
             depth=len(path)
             for b in core[a]:
                 if b==start:
                     if depth in (4,6) and path[1]<path[-1]:
-                        # start is the smallest vertex; comparison removes reversal.
+                        # 最小IDから始め、始点の前後のIDを比較して逆向きの重複を除く。
                         edges=[tuple(sorted((path[i],path[(i+1)%depth]))) for i in range(depth)]
                         row=rows[owner[start]]
                         row[f'C{depth}_mol']+=1
+                        # 分子経路の個数とは別に、各辺の多重度の積で実際の結合の選び方も数える。
                         row[f'C{depth}_edge']+=math.prod(pairs[e] for e in edges)
                         participating[depth].update(edges)
                 elif depth<6 and b>start and b not in visited:
                     visited.add(b);path.append(b);dfs(b);path.pop();visited.remove(b)
         dfs(start)
+    # 同じ長さの複数の閉路で共有される分子対は、集合にまとめて1回だけ集計する。
     for k, edges in participating.items():
         for a,b in edges: rows[owner[a]][f'B{k}']+=pairs[(a,b)]
+    # 最大成分が同率なら、成分ID最小の1個を最大成分とする。
     largest=min(rows,key=lambda r:(-r['size'],r['cluster_id']))['cluster_id']
     for r in rows:
         s=r['size'];r['is_largest']=int(r['cluster_id']==largest)
@@ -139,11 +152,13 @@ def count_cycles(n, bonds):
     return rows,owner,degrees
 
 
+# 分子数 s が属する、2のべきで区切ったサイズ区間の両端を返す。
 def size_bin(s):
     hi=1<<(s-1).bit_length()
     return (1 if hi==1 else hi//2+1),hi
 
 
+# 1試料の成分をサイズ区間に分け、最大成分を含む場合と1個除く場合の平均を作る。
 def summarize_case(case, rows):
     result=[]
     for scope in ('all','exclude_one_largest'):
@@ -159,6 +174,7 @@ def summarize_case(case, rows):
     return result
 
 
+# 1試料の元結合から閉路を計数し、成分所属と試料CSVの集計値に一致するか検証する。
 def inspect_case(study, sample):
     case_id=sample['case_id']
     if Path(case_id).name!=case_id:raise ValueError('Invalid case ID')
@@ -180,6 +196,7 @@ def inspect_case(study, sample):
     return dict(version=VERSION,sample=sample,input_sha256=hashes,elapsed_seconds=time.perf_counter()-t,clusters=rows,bins=summarize_case(sample,rows))
 
 
+# 試料別のサイズ区間集計をまとめ、平均、標準誤差、有効試料数を返す。
 def aggregate(records, expected):
     groups=defaultdict(list)
     for rec in records:
@@ -188,6 +205,7 @@ def aggregate(records, expected):
     for (scope,lo,hi), rr in sorted(groups.items()):
         n=len(rr); item=dict(scope=scope,size_low=lo,size_high=hi,n_contributing=n,n_total=expected,
                            cluster_count_mean=sum(r['cluster_count'] for r in rr)/expected)
+        # 割合・密度の平均には、そのサイズ区間に成分が存在した試料だけを使う。
         for m in ('qH2','q4','q6','C4_per_molecule','C6_per_molecule'):
             vv=[r[m] for r in rr];item[m+'_mean']=statistics.mean(vv)
             item[m+'_se']=statistics.stdev(vv)/math.sqrt(n) if n>1 else None
@@ -195,6 +213,7 @@ def aggregate(records, expected):
     return out
 
 
+# サイズ区間ごとの閉路指標と、区間に寄与した試料数を図として保存する。
 def draw(output, summary, config):
     import matplotlib
     matplotlib.use('Agg')
@@ -228,6 +247,7 @@ def draw(output, summary, config):
     plt.close(fig)
 
 
+# 完了した入力から対象条件の試料を選び、全試料の元CSVがあることを確かめる。
 def choose_samples(study, config, explicit):
     if explicit:
         source=explicit
@@ -243,13 +263,14 @@ def choose_samples(study, config, explicit):
     selected=[r for r in csv_rows(source) if int(r['L'])==config['L'] and math.isclose(float(r['target_phi']),config['target_phi'],abs_tol=1e-9)]
     selected.sort(key=lambda r:r['case_id'])
     if len(selected)!=config['samples'] or len({r['seed'] for r in selected})!=len(selected) or len({r['case_id'] for r in selected})!=len(selected):raise ValueError('Expected exactly 100 distinct cases/seeds for selected condition')
-    # Preflight all required raw files before any expensive DFS.
+    # 時間のかかる探索の前に、全試料の元データを確認する。
     for r in selected:
         folder=study/'cases'/r['case_id']/'runs'/r['case_id']
         raw_path(folder,'bonds.csv');raw_path(folder,'cluster-members.csv')
     return source,selected
 
 
+# 条件を読み込み、試料の解析・キャッシュ照合・集計・図の出力を順番に行う。
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--config',type=Path,default=REPO/'configs/analysis/cycle-46.json')
@@ -261,6 +282,7 @@ def main():
     if config['schema_version']!=1 or config['lengths']!=[4,6] or config['scope']!='exclude_one_largest' or config['samples']!=100:raise ValueError('Unsupported configuration')
     study=(args.study or REPO/config['study']).resolve()
     source,cases=choose_samples(study,config,args.samples_csv)
+    # 入力のハッシュに加えて、コードのハッシュが同じキャッシュを使う。コメント等でファイルが変わると保存先も変わる。
     code_hash=digest(Path(__file__))
     checkpoint=study/'cycle46_cache'/code_hash[:16]
     records=[];start=time.perf_counter()

@@ -61,7 +61,7 @@ def draw(output, molecules, counts, densities):
     peaks = {k: (max(range(len(PHIS)), key=densities[k].__getitem__),) for k in (4, 6)}
     fig, (left, right) = plt.subplots(1, 2, figsize=(9, 4.1), layout="constrained")
     fig.get_layout_engine().set(h_pad=.105)
-    fig.suptitle("図4補足　最大連結成分外の閉路数と分子数（L = 128、多重結合許可）", fontsize=12)
+    fig.suptitle("最大連結成分外の閉路数と分子数（L = 128、多重結合許可）", fontsize=12)
 
     draw_series(left, counts[4], "#26647c", "o", peaks[4], "C4")
     draw_series(left, counts[6], "#a04e5e", "^", peaks[6], "C6")

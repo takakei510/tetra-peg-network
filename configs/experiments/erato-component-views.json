@@ -1,0 +1,42 @@
+{
+  "L": 32,
+  "target_r": 0.5,
+  "arm_length": 5,
+  "samples": [
+    {
+      "S1_target": 0.01,
+      "target_phi": 0.3,
+      "seed": "2881698300655187413"
+    },
+    {
+      "S1_target": 0.05,
+      "target_phi": 0.4,
+      "seed": "8391376771946285514"
+    },
+    {
+      "S1_target": 0.1,
+      "target_phi": 0.4,
+      "seed": "5202305723295276624"
+    },
+    {
+      "S1_target": 0.2,
+      "target_phi": 0.45,
+      "seed": "471724462082578055"
+    },
+    {
+      "S1_target": 0.3,
+      "target_phi": 0.51,
+      "seed": "7783467298456571305"
+    }
+  ],
+  "real_space_targets": [
+    0.01,
+    0.05,
+    0.1
+  ],
+  "graph_targets": [
+    0.1,
+    0.2,
+    0.3
+  ]
+}

@@ -142,50 +142,73 @@ def draw_occupancy_panels(peaks, output, size):
     save(fig, output, "09_peak_occupancy_mixing_ratio_and_conversion")
 
 
+def directory_pairs(directory):
+    """走査の出力フォルダ直下から、混合比とCSVの組を取り出す。"""
+    if not directory.is_dir():
+        raise ValueError(f"CSVフォルダがありません: {directory}")
+    paths = sorted(path for path in directory.glob("samples_r*.csv") if path.is_file())
+    if not paths:
+        raise ValueError(f"samples_r*.csv がありません: {directory}")
+    return [(path.stem[len("samples_r"):], path) for path in paths]
+
+
 def main():
     """混合比とCSVの組を受け取り、集計と作図を実行する。"""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--paired", nargs=2, action="append", required=True, metavar=("R", "CSV"),
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--paired", nargs=2, action="append", metavar=("R", "CSV"),
                         help="各CSVの目標混合比とパス。混合比が複数ある場合は繰り返す")
+    source.add_argument("--samples-dir", type=Path,
+                        help="samples_r*.csv が入っている走査の出力フォルダ")
     parser.add_argument("--reference-size", type=int, metavar="L",
                         help="資料に合わせた形式で、指定サイズのみ描く")
-    parser.add_argument("--occupancy-panels", action="store_true",
-                        help="資料9頁に対応する占有率の2図を出力する")
+    figures = parser.add_mutually_exclusive_group()
+    figures.add_argument("--occupancy-panels", action="store_true",
+                         help="資料9頁に対応する占有率の2図を出力する")
+    figures.add_argument("--both", action="store_true",
+                         help="資料8頁・9頁に対応する図をまとめて出力する")
     parser.add_argument("--skip-unbracketed", action="store_true",
                         help="走査端や同率最大の条件を表示して作図から除外する")
     parser.add_argument("--font")
     parser.add_argument("--output", type=Path, default=HERE / "figures" / "erato_trace")
     args = parser.parse_args()
-    if args.occupancy_panels and args.reference_size is None:
-        parser.error("--occupancy-panels には --reference-size が必要です")
+    include_occupancy = args.occupancy_panels or args.both
+    if include_occupancy and args.reference_size is None:
+        parser.error("--occupancy-panels と --both には --reference-size が必要です")
+
     peaks = {}
     try:
-        for raw_ratio, name in args.paired:
+        pairs = directory_pairs(args.samples_dir) if args.samples_dir is not None else args.paired
+        for raw_ratio, name in pairs:
             ratio = float(raw_ratio)
             if not 0 < ratio < 1 or ratio in peaks:
                 raise ValueError("混合比は0と1の間で指定し、同じ混合比を繰り返さないでください")
-            # 比較CSVに混合比列がないため、実行設定で確認した値を引数から受け取る。
             peaks[ratio] = read_peaks(Path(name), ratio, size_filter=args.reference_size,
                                      skip_unbracketed=args.skip_unbracketed,
-                                     use_actual_phi=args.occupancy_panels)
+                                     use_actual_phi=include_occupancy)
         if not any(peaks.values()):
             raise ValueError("作図できるピークがありません")
-        if args.occupancy_panels and not any(r <= .5 and values for r, values in peaks.items()):
+        if include_occupancy and not any(r <= .5 and values for r, values in peaks.items()):
             raise ValueError("右図の作図には r <= 0.5 のピークが必要です")
     except (OSError, ValueError, KeyError) as exc:
         parser.error(str(exc))
+
     setup_font(args.font)
     args.output.mkdir(parents=True, exist_ok=True)
-    if args.occupancy_panels:
+    if not args.occupancy_panels:
+        if args.reference_size is None:
+            draw(peaks, args.output)
+        else:
+            draw_reference(peaks, args.output, args.reference_size)
+    if include_occupancy:
         draw_occupancy_panels(peaks, args.output, args.reference_size)
-    elif args.reference_size is None:
-        draw(peaks, args.output)
-    else:
-        draw_reference(peaks, args.output, args.reference_size)
-    phi_name = "actual_phi_peak" if args.occupancy_panels else "target_phi_peak"
+
+    phi_name = "actual_phi_peak" if include_occupancy else "target_phi_peak"
     for ratio, values in sorted(peaks.items()):
         for size, (phi, p) in values.items():
             print(f"r={ratio:g}  L={size}  {phi_name}={phi:.6f}  p_peak={p:.6f}")
+    if args.samples_dir is not None:
+        print(f"混合比: {sum(bool(values) for values in peaks.values())} / {len(peaks)} 点を作図")
     print(f"Figures: {args.output.resolve()}")
 
 

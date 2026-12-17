@@ -249,20 +249,17 @@ python scripts/run_ab_saw_mixing.py \
   --workers 6 --output data/ab-saw-mixing/dense-100
 ```
 
-完了後、61本のCSVを使って作図する。
+完了後、VS Codeで計算に使ったWSL環境のリポジトリを開き、統合ターミナルで次を実行する。作図用のPython環境にMatplotlibが入っていなければ、先に `python3 -m pip install -r reports/ab-saw-figures/requirements.txt` を実行する。
 
 ```bash
-dense=data/ab-saw-mixing/dense-100
-inputs=()
-for csv in "$dense"/samples_r*.csv; do
-  name=${csv##*/}
-  ratio=${name#samples_r}
-  inputs+=(--paired "${ratio%.csv}" "$csv")
-done
-python reports/ab-saw-figures/plot_critical_conversion_vs_mixing_ratio.py \
-  "${inputs[@]}" --reference-size 128 --skip-unbracketed \
-  --font "/mnt/c/Windows/Fonts/YuGothM.ttc" --output "$dense/figures"
+python3 reports/ab-saw-figures/plot_critical_conversion_vs_mixing_ratio.py \
+  --samples-dir data/ab-saw-mixing/dense-100 \
+  --reference-size 128 --both --skip-unbracketed \
+  --font /mnt/c/Windows/Fonts/YuGothM.ttc \
+  --output data/ab-saw-mixing/dense-100/figures
 ```
+
+`--samples-dir` は指定フォルダ直下の `samples_r*.csv` を読み込む。図8・9をPNGとSVGで出力し、読み込んだ混合比のうち何点を作図したかを表示する。この細密走査では読み込んだ混合比は61点になる。日本語フォントがPython実行環境に登録済みなら `--font` は省略できる。
 
 `作図から除外` と表示された混合比では、占有率の走査端または同率の測定点で平均クラスターサイズが最大になっている。ログの占有率を基に必要な側の走査を追加する。
 

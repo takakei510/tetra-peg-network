@@ -1,0 +1,27 @@
+{
+  "seed_namespace": "ab-saw-peak-height-pilot-v1",
+  "sizes": [
+    100,
+    120,
+    140,
+    160,
+    180,
+    200
+  ],
+  "target_phis": [
+    "0.39",
+    "0.40",
+    "0.41",
+    "0.42",
+    "0.43",
+    "0.44",
+    "0.45",
+    "0.46",
+    "0.47",
+    "0.48"
+  ],
+  "target_r": "0.50",
+  "arm_length": 5,
+  "samples": 20,
+  "timeout_seconds": 600
+}

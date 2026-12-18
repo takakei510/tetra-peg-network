@@ -129,6 +129,14 @@ def draw_occupancy_panels(peaks, output, size):
     style = dict(color="#ad4257", linewidth=1.25, markersize=4.4, marker="o")
     left.plot(phis, ratios, **style)
     right.plot(*zip(*branch), **style)
+    endpoint_labels = {0.50: (28, 2), 0.20: (-28, 17)}
+    for r, phi, p in points:
+        if r in endpoint_labels:
+            dx, dy = endpoint_labels[r]
+            right.annotate(f"$r = {r:.2f}$", xy=(phi, p), xytext=(dx, dy),
+                           textcoords="offset points", ha="left" if dx > 0 else "right",
+                           va="center", fontsize=9, color="#293d4b",
+                           arrowprops={"arrowstyle": "->", "color": "#52646e", "lw": .85})
     for ax in (left, right):
         ax.set_xlabel(r"ピーク位置の占有率 $\phi_{\mathrm{peak}}$")
         ax.grid(alpha=.16, linewidth=.55)

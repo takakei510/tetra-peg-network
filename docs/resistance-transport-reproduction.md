@@ -1,6 +1,6 @@
-# AB-SAWの貫通確率と実効電気伝導率
+# AB-SAWの貫通率と実効電気伝導率
 
-試料別CSVから、実占有率に対する電極間の貫通確率と平均無次元伝導率を再作図します。
+試料別CSVから、実占有率に対する電極間の貫通率と無次元実効電気伝導率を再作図します。
 
 ## Windows・VS Codeでの再作図
 
@@ -15,7 +15,7 @@ python scripts/analysis/plot_resistance_transport.py "C:\path\to\study" ".\trans
 
 入力フォルダには、同じ実験の `resistance_samples.csv`、`settings.json`、`study.json` を置きます。入力データは共有された実験結果フォルダから取得してください。PNG、SVG、条件別集計CSV、試料数の記録が出力されます。WindowsではMS GothicやYu Gothicなど、利用可能な日本語フォントが選ばれます。
 
-提出図を再現するときは、上のクローン後に `git checkout --detach ea1e4a8b147c8df67c70b01d9256978fa55ee325` を実行すると、作図コードの版を固定できます。
+提出図を再現するときは、上のクローン後に `git checkout --detach 716ce7781cd6fbc4a299f7611b5443ca88f99a90` を実行すると、作図コードの版を固定できます。
 
 ## 図とコード
 
@@ -23,4 +23,4 @@ python scripts/analysis/plot_resistance_transport.py "C:\path\to\study" ".\trans
 - [電位・電流と実効コンダクタンスの計算](../scripts/analysis/analyze_resistance.py)は、両端面に固定電位を与え、枝電流と電極の総電流を求めます。
 - [一括実験と元の集計](../scripts/analysis/resistance_study.py)は、試料ごとの抵抗網解析を実行し、試料別CSVを保存します。
 
-図1の縦軸は正常試料に占める貫通試料の割合で、誤差棒は信頼水準0.95のWilson区間です。図2は、全正常試料で平均した無次元伝導率 `G_eff*R0*(L-1)/L**2` を示します。非貫通と電極接点なしの正常試料をゼロとし、計算失敗は件数を別に記録します。
+図1の縦軸は、正常試料に占める貫通試料の割合（貫通率）です。この観測割合は、モデル上の貫通確率の推定値です。誤差棒は信頼水準0.95のWilson区間です。図2は、全正常試料で平均した無次元伝導率 `G_eff*R0*(L-1)/L**2` を示します。非貫通と電極接点なしの正常試料をゼロとし、計算失敗は件数を別に記録します。

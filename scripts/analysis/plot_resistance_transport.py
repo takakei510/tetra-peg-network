@@ -93,8 +93,8 @@ def summarize(rows, r0):
 
 
 def draw(summary, output, quantity="conductivity"):
-    # 図1の誤差棒は二項割合の区間、図2は全正常試料で計算した平均の標準誤差。
-    # 表示には点と誤差棒を使い、測定点間を線で補間しない。
+    # 図1は貫通率を点だけで表示する。Wilson信頼区間は集計CSVに記録する。
+    # 図2の誤差棒は全正常試料で計算した平均の標準誤差。
     configure_japanese_font()
     sizes = sorted({row["L"] for row in summary})
     # 実効コンダクタンスの図では、ソルバーの G_eff をそのまま集計する。
@@ -115,12 +115,11 @@ def draw(summary, output, quantity="conductivity"):
             x = [row["phi"] for row in rows]
             if name.startswith("01"):
                 y = [row["spanning_probability"] for row in rows]
-                err = [[v - row["spanning_ci_low"] for v, row in zip(y, rows)],
-                       [row["spanning_ci_high"] - v for v, row in zip(y, rows)]]
+                ax.plot(x, y, "o", ms=3, label=f"L = {size}")
             else:
                 y = [row[mean_key] for row in rows]
                 err = [row[se_key] if row[se_key] is not None else math.nan for row in rows]
-            ax.errorbar(x, y, yerr=err, fmt="o", ms=3, capsize=2, label=f"L = {size}")
+                ax.errorbar(x, y, yerr=err, fmt="o", ms=3, capsize=2, label=f"L = {size}")
         ax.set_xlabel(r"占有率 $\phi = 21N/L^3$")
         if name.startswith("01"):
             ax.set_ylabel("電極間の貫通率")

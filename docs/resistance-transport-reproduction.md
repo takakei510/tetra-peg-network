@@ -15,7 +15,7 @@ python scripts/analysis/plot_resistance_transport.py "C:\path\to\study" ".\trans
 
 入力フォルダには、同じ実験の `resistance_samples.csv`、`settings.json`、`study.json` を置きます。入力データは共有された実験結果フォルダから取得してください。PNG、SVG、条件別集計CSV、試料数の記録が出力されます。WindowsではMS GothicやYu Gothicなど、利用可能な日本語フォントが選ばれます。
 
-提出図を再現するときは、上のクローン後に `git checkout --detach a3f182f98b5fd289198d858758b0ecd919e8af9d` を実行すると、作図コードの版を固定できます。
+提出図を再現するときは、上のクローン後に `git checkout --detach ea1e4a8b147c8df67c70b01d9256978fa55ee325` を実行すると、作図コードの版を固定できます。
 
 ## 図とコード
 

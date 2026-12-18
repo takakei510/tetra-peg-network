@@ -1,4 +1,4 @@
-"""試料別CSVから、実占有率に対する貫通率と無次元伝導率を描く。"""
+"""実占有率に対する貫通率と、実効コンダクタンスまたは無次元伝導率を描く。"""
 
 import argparse
 import csv
@@ -68,13 +68,14 @@ def summarize(rows, r0):
         # 格子間隔 a、電極間距離 (L-1)a、公称断面積 (La)²。
         # 無次元伝導率 R0 a σ_eff = G_eff R0 (L-1)/L² を試料ごとに計算する。
         sigma = g * r0 * (size - 1) / size**2
-        groups[size, molecules].append((connected, sigma))
+        groups[size, molecules].append((connected, g, sigma))
 
     summary = []
     for (size, molecules), group in sorted(groups.items()):
         count = len(group)
-        spanning = [sigma for connected, sigma in group if connected]
-        sigma = [value for _, value in group]
+        spanning = [sigma for connected, _, sigma in group if connected]
+        sigma = [value for _, _, value in group]
+        conductances = [g for _, g, _ in group]
         lo, hi = wilson_interval(len(spanning), count)
         # 標準誤差の観測単位は1試料。条件付き平均と全試料平均を別列に保存する。
         summary.append(dict(
@@ -83,18 +84,31 @@ def summarize(rows, r0):
             spanning_ci_low=lo, spanning_ci_high=hi,
             sigma_mean=mean(sigma), sigma_se=stdev(sigma) / math.sqrt(count) if count > 1 else None,
             sigma_spanning_mean=mean(spanning) if spanning else None,
+            conductance_mean=mean(conductances),
+            conductance_se=stdev(conductances) / math.sqrt(count) if count > 1 else None,
         ))
     if not summary:
         raise ValueError("集計できる正常試料がありません。")
     return summary, dict(excluded)
 
 
-def draw(summary, output):
+def draw(summary, output, quantity="conductivity"):
     # 図1の誤差棒は二項割合の区間、図2は全正常試料で計算した平均の標準誤差。
     # 表示には点と誤差棒を使い、測定点間を線で補間しない。
     configure_japanese_font()
     sizes = sorted({row["L"] for row in summary})
-    for name in ("01_spanning_probability", "02_effective_conductivity"):
+    # 実効コンダクタンスの図では、ソルバーの G_eff をそのまま集計する。
+    if quantity == "conductance":
+        name2 = "02_effective_conductance"
+        mean_key, se_key = "conductance_mean", "conductance_se"
+        ylabel = r"実効コンダクタンス $\langle G_{\mathrm{eff}}\rangle$"
+        title = "実効コンダクタンスのサイズ依存性"
+    else:
+        name2 = "02_effective_conductivity"
+        mean_key, se_key = "sigma_mean", "sigma_se"
+        ylabel = r"無次元実効電気伝導率 $\langle R_0 a\,\sigma_{\mathrm{eff}}\rangle$"
+        title = "実効電気伝導率のサイズ依存性"
+    for name in ("01_spanning_probability", name2):
         fig, ax = plt.subplots(figsize=(7.8, 4.5), layout="constrained")
         for size in sizes:
             rows = [row for row in summary if row["L"] == size]
@@ -104,8 +118,8 @@ def draw(summary, output):
                 err = [[v - row["spanning_ci_low"] for v, row in zip(y, rows)],
                        [row["spanning_ci_high"] - v for v, row in zip(y, rows)]]
             else:
-                y = [row["sigma_mean"] for row in rows]
-                err = [row["sigma_se"] if row["sigma_se"] is not None else math.nan for row in rows]
+                y = [row[mean_key] for row in rows]
+                err = [row[se_key] if row[se_key] is not None else math.nan for row in rows]
             ax.errorbar(x, y, yerr=err, fmt="o", ms=3, capsize=2, label=f"L = {size}")
         ax.set_xlabel(r"占有率 $\phi = 21N/L^3$")
         if name.startswith("01"):
@@ -113,9 +127,9 @@ def draw(summary, output):
             ax.set_ylim(-0.04, 1.04)
             ax.set_title("電極間の貫通率")
         else:
-            ax.set_ylabel(r"無次元実効電気伝導率 $\langle R_0 a\,\sigma_{\mathrm{eff}}\rangle$")
+            ax.set_ylabel(ylabel)
             ax.set_ylim(bottom=0)
-            ax.set_title("実効電気伝導率のサイズ依存性")
+            ax.set_title(title)
         ax.spines[["top", "right"]].set_visible(False)
         ax.legend()
         for extension in ("png", "svg"):
@@ -128,6 +142,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("study_dir", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--quantity", choices=("conductance", "conductivity"), default="conductivity",
+                        help="提出用の実効コンダクタンスを描くには conductance を指定する。")
     args = parser.parse_args()
     rows, r0 = read_samples(args.study_dir)
     summary, excluded = summarize(rows, r0)
@@ -140,7 +156,7 @@ def main():
         json.dumps({"valid": sum(row["n_valid"] for row in summary), "excluded": excluded}, indent=2),
         encoding="utf-8",
     )
-    draw(summary, args.output)
+    draw(summary, args.output, args.quantity)
 
 
 if __name__ == "__main__":

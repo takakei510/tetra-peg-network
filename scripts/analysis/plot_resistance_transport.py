@@ -113,7 +113,7 @@ def draw(summary, output):
             ax.set_ylim(-0.04, 1.04)
             ax.set_title("電極間の貫通確率")
         else:
-            ax.set_ylabel(r"平均無次元伝導率 $\langle R_0 a\,\sigma_{\mathrm{eff}}\rangle$")
+            ax.set_ylabel(r"無次元実効電気伝導率 $\langle R_0 a\,\sigma_{\mathrm{eff}}\rangle$")
             ax.set_ylim(bottom=0)
             ax.set_title("実効電気伝導率のサイズ依存性")
         ax.spines[["top", "right"]].set_visible(False)

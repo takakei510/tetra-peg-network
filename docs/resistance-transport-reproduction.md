@@ -1,0 +1,26 @@
+# AB-SAWの貫通確率と実効電気伝導率
+
+試料別CSVから、実占有率に対する電極間の貫通確率と平均無次元伝導率を再作図します。
+
+## Windows・VS Codeでの再作図
+
+以下はPowerShellで実行できます。クローン済みの場合は、既存の作業に影響しないよう別フォルダに取得しても構いません。
+
+~~~powershell
+git clone --branch docs/resistance-japanese-comments https://github.com/takakei510/tetra-peg-network.git
+cd tetra-peg-network
+python -m pip install numpy matplotlib
+python scripts/analysis/plot_resistance_transport.py "C:\path\to\study" ".\transport_figures"
+~~~
+
+入力フォルダには、同じ実験の `resistance_samples.csv`、`settings.json`、`study.json` を置きます。入力データは共有された実験結果フォルダから取得してください。PNG、SVG、条件別集計CSV、試料数の記録が出力されます。WindowsではMS GothicやYu Gothicなど、利用可能な日本語フォントが選ばれます。
+
+提出図を再現するときは、上のクローン後に `git checkout --detach a3f182f98b5fd289198d858758b0ecd919e8af9d` を実行すると、作図コードの版を固定できます。
+
+## 図とコード
+
+- [試料別CSVの再集計と2図の作図](../scripts/analysis/plot_resistance_transport.py)では、各試料の実配置分子数 N から占有率 `21*N/L**3` を求めます。
+- [電位・電流と実効コンダクタンスの計算](../scripts/analysis/analyze_resistance.py)は、両端面に固定電位を与え、枝電流と電極の総電流を求めます。
+- [一括実験と元の集計](../scripts/analysis/resistance_study.py)は、試料ごとの抵抗網解析を実行し、試料別CSVを保存します。
+
+図1の縦軸は正常試料に占める貫通試料の割合で、誤差棒は信頼水準0.95のWilson区間です。図2は、全正常試料で平均した無次元伝導率 `G_eff*R0*(L-1)/L**2` を示します。非貫通と電極接点なしの正常試料をゼロとし、計算失敗は件数を別に記録します。

@@ -26,3 +26,13 @@ python scripts/analysis/plot_resistance_transport.py "C:\path\to\study" ".\trans
 図1の縦軸は、正常試料に占める貫通試料の割合（貫通率）です。提出図の各点は同じ条件の100試料から求めています。この観測割合は、モデル上の貫通確率の推定値です。提出図では貫通率を点で示し、信頼水準0.95のWilson信頼区間は集計CSVに保存します。図2は、`G_eff = I_total / ΔV` の全正常試料での算術平均を示します。誤差棒は標準誤差です。非貫通と電極接点なしの正常試料をゼロとし、計算失敗は件数を別に記録します。
 
 無次元実効電気伝導率の図は、`--quantity conductivity` を指定すると出力できます。これは従来の既定値です。
+
+## 格子点数と分子数で割ったコンダクタンス
+
+```powershell
+python scripts/analysis/plot_resistance_transport.py "C:\path\to\study" ".\normalized_conductance_figures" --quantity normalized-conductance
+```
+
+`conductance_per_lattice_site` はソルバーで求めた試料全体のコンダクタンスを格子点数 `L**3` で、`conductance_per_molecule` は実配置分子数 `N` で割った図です。横軸は実占有率 `phi=21*N/L**3` です。各点は全正常試料の算術平均を示し、誤差棒は標準誤差です。集計CSVの `conductance_per_site_mean`、`conductance_per_site_se`、`conductance_per_molecule_mean`、`conductance_per_molecule_se` にそれぞれ保存します。
+
+`G_eff/N = (21/phi) * (G_eff/L**3)` なので、同じ実占有率でのサイズ間比較には共通の倍率がかかります。これらは格子点数と分子数による規格化です。幾何補正した電気伝導率の計算には電極間距離と断面積の比を使います。

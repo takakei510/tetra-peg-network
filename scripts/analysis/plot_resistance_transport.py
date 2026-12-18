@@ -101,8 +101,8 @@ def draw(summary, output, quantity="conductivity"):
     if quantity == "conductance":
         name2 = "02_effective_conductance"
         mean_key, se_key = "conductance_mean", "conductance_se"
-        ylabel = r"実効コンダクタンス $\langle G_{\mathrm{eff}}\rangle$"
-        title = "実効コンダクタンスのサイズ依存性"
+        ylabel = r"コンダクタンス $\langle G_{\mathrm{eff}}\rangle$"
+        title = "コンダクタンスのサイズ依存性"
     else:
         name2 = "02_effective_conductivity"
         mean_key, se_key = "sigma_mean", "sigma_se"

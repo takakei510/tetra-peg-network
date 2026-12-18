@@ -1,4 +1,4 @@
-"""試料別CSVから、実占有率に対する貫通確率と無次元伝導率を描く。"""
+"""試料別CSVから、実占有率に対する貫通率と無次元伝導率を描く。"""
 
 import argparse
 import csv
@@ -109,9 +109,9 @@ def draw(summary, output):
             ax.errorbar(x, y, yerr=err, fmt="o", ms=3, capsize=2, label=f"L = {size}")
         ax.set_xlabel(r"占有率 $\phi = 21N/L^3$")
         if name.startswith("01"):
-            ax.set_ylabel("電極間の貫通確率")
+            ax.set_ylabel("電極間の貫通率")
             ax.set_ylim(-0.04, 1.04)
-            ax.set_title("電極間の貫通確率")
+            ax.set_title("電極間の貫通率")
         else:
             ax.set_ylabel(r"無次元実効電気伝導率 $\langle R_0 a\,\sigma_{\mathrm{eff}}\rangle$")
             ax.set_ylim(bottom=0)

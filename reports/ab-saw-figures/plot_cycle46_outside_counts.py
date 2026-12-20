@@ -46,7 +46,7 @@ def summarize(groups):
             if any(c < 0 or (n == 0 and c != 0) for c, n in zip(loops, outside)):
                 raise ValueError(f"外側の閉路数が不正です: 目標占有率 {phi}、C{k}")
             counts[k].append(mean_se(loops))
-            densities[k].append(mean_se([100 * c / n for c, n in zip(loops, outside) if n > 0])[0])
+            densities[k].append(mean_se([c / n for c, n in zip(loops, outside) if n > 0])[0])
     return number_densities, molecules, counts, densities
 
 
@@ -69,8 +69,8 @@ def draw(output, xs, molecules, counts, densities):
     draw_series(left, xs, counts[4], "#26647c", "o", peaks[4], "C4")
     draw_series(left, xs, counts[6], "#a04e5e", "^", peaks[6], "C6")
     draw_series(right, xs, molecules, "#375a70", "o", sorted(set(peaks[4] + peaks[6])))
-    left.set(title="外側の閉路数", ylabel="平均閉路数（個）", xlabel="平均分子数密度 ρ")
-    right.set(title="外側の分子数", ylabel="平均分子数（個）", xlabel="平均分子数密度 ρ")
+    left.set(title="外側の閉路数", ylabel="閉路数（個）", xlabel="分子数密度 ρ")
+    right.set(title="外側の分子数", ylabel="分子数（個）", xlabel="分子数密度 ρ")
     for ax in (left, right):
         ax.grid(axis="y", alpha=.15)
         ax.set_ylim(bottom=0)

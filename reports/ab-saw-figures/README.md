@@ -37,15 +37,15 @@ CSVを展開して使う場合は、`--archive` の代わりに `--data "CSVを�
 
 | 図 | ファイル名 | 入力CSV |
 |---|---|---|
-| 1 目標占有率と末端結合率 | `01_bond_fraction` | `paired_samples.csv` |
+| 1 実占有率と末端結合率 | `01_bond_fraction` | `paired_samples.csv` |
 | 2 末端結合率と最大連結成分割合 | `02_largest_component` | `paired_samples.csv` |
-| 3 目標占有率と加重平均クラスターサイズ | `03_weighted_cluster` | `paired_samples.csv` |
+| 3 実占有率と加重平均クラスターサイズ | `03_weighted_cluster` | `paired_samples.csv` |
 | 4 最大連結成分内外のC4・C6密度 | `04_cycle_density` | `cycle46_samples.csv` |
 | 5 末端結合率と最大連結成分の格子占有率 | `05_largest_volume_vs_bonding` | `paired_samples.csv` |
 
 出力先の既定値は `reports/ab-saw-figures/figures/`。各図をPNGとSVGで保存する。
 
-入力CSVは報告と同じ3サイズ・61占有率・各100試料を想定する。両表の試料キーの一致と、許可／禁止の対応を検査し、条件別に平均と標準誤差を求める。図4の密度は先に各試料で閉路数を領域内の分子数で割ってから平均する。図と入力CSVはGitに追加せず、作図コードと手順を管理する。
+入力CSVは報告と同じ3サイズ・61占有率・各100試料を想定する。両表の試料キーの一致と、許可／禁止の対応を検査し、条件別に平均と標準誤差を求める。目標占有率は試料の照合に使う。図1・3の横軸には試料ごとの実占有率 φ = 21N/L³ の条件平均を用いる。図4とその補足の横軸には、実際の分子数 N から計算した分子数密度 ρ = N/L³ の条件平均を用いる。図4の密度は先に各試料で閉路数を領域内の分子数で割ってから平均する。図と入力CSVはGitに追加せず、作図コードと手順を管理する。
 
 ### 図5とサイズ別出力
 

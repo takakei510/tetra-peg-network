@@ -7,7 +7,7 @@
 1. リポジトリのルートにある figure4-cycle8.code-workspace を開く。
 2. ローカルの報告資料 ABSAW_report_figures_20261220.zip を展開せずに data/figure4-cycle8/reference.zip として置く。
 3. Python 3.9以降で python -m pip install "matplotlib>=3.6,<4" "numpy>=1.22,<3" を実行する。図の日本語には Yu Gothic、Meiryo、Noto Sans CJK JP などが必要。
-4. AB-SAWの実行ファイル demo_network.exe を build フォルダに置く。Linuxでは make build/demo_network でビルドできる。
+4. 多重結合設定に対応する AB-SAW の実行ファイル demo_network.exe を build フォルダに置く。ソースから作る場合は別の作業ツリーで codex/ab-saw-no-multiple-bonds を開き、そこで make build/demo_network を実行する。Linuxでは生成された build/demo_network を計算用ワークスペースの build にコピーする。このブランチのベースにある main の生成器は allow_multiple_bonds 設定に対応していない。
 5. コマンドパレットから「Tasks: Run Task」→「Figure 4: run / resume C8 (6100 samples)」を選ぶ。
 
 別の端末から同じ出力先に同時に起動すると、再開用ファイルが競合する。停止した場合は同じタスクで照合済みの試料を再利用する。実行ファイル・計数コード・入力の同一性をハッシュで確認する。並列度はタスクの --workers の値を変更する。

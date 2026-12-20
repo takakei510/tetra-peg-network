@@ -1,0 +1,23 @@
+{
+  "folders": [{"path": "."}],
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "Figure 4: run / resume C8 (6100 samples)",
+        "type": "process",
+        "command": "python",
+        "args": ["-u", "reports/figure4-cycle8/run_full.py", "--bundle", "data/figure4-cycle8/reference.zip",
+          "--binary", "build/demo_network", "--output", "data/figure4-cycle8/results", "--workers", "8"],
+        "windows": {
+          "args": ["-u", "reports/figure4-cycle8/run_full.py", "--bundle", "data/figure4-cycle8/reference.zip",
+            "--binary", "build/demo_network.exe", "--output", "data/figure4-cycle8/results", "--workers", "8"]
+        },
+        "options": {"cwd": "${workspaceFolder}"},
+        "problemMatcher": [],
+        "runOptions": {"instanceLimit": 1},
+        "presentation": {"reveal": "always", "panel": "dedicated"}
+      }
+    ]
+  }
+}

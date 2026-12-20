@@ -36,3 +36,25 @@ python scripts/analysis/plot_resistance_transport.py "C:\path\to\study" ".\norma
 `conductance_per_lattice_site` はソルバーで求めた試料全体のコンダクタンスを格子点数 `L**3` で、`conductance_per_molecule` は実配置分子数 `N` で割った図です。横軸は実占有率 `phi=21*N/L**3` です。各点は全正常試料の算術平均を示し、誤差棒は標準誤差です。集計CSVの `conductance_per_site_mean`、`conductance_per_site_se`、`conductance_per_molecule_mean`、`conductance_per_molecule_se` にそれぞれ保存します。
 
 `G_eff/N = (21/phi) * (G_eff/L**3)` なので、同じ実占有率でのサイズ間比較には共通の倍率がかかります。これらは格子点数と分子数による規格化です。幾何補正した電気伝導率の計算には電極間距離と断面積の比を使います。
+
+## WSL・VS Codeで規格化した2図を再作図する
+
+VS CodeでWSLに接続し、Ubuntuのターミナルで以下を実行します。初回は別ディレクトリにクローンします。
+
+```bash
+git clone --branch docs/resistance-japanese-comments https://github.com/takakei510/tetra-peg-network.git ~/tetra-peg-transport-normalized
+cd ~/tetra-peg-transport-normalized
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install numpy matplotlib
+```
+
+Ubuntuにvenvや日本語フォントがない場合は、`sudo apt install python3-venv fonts-noto-cjk` で導入してください。作図スクリプトには生成済みの入力を渡します。入力フォルダには、同じ実験の `resistance_samples.csv`、`settings.json`、`study.json` の3ファイルを置いてください。入力をWSL内に置く場合は、たとえば以下のように実行します。
+
+```bash
+MPLBACKEND=Agg python scripts/analysis/plot_resistance_transport.py \
+  "$HOME/ab-saw-data/resistance-study" "$PWD/normalized_conductance_figures" \
+  --quantity normalized-conductance
+```
+
+Windowsにあるデータも読み込めます。たとえば `C:\Users\ユーザー名\Downloads\resistance-study` の場合、上の第1引数を `"/mnt/c/Users/ユーザー名/Downloads/resistance-study"` に変更してください。パスに空白や日本語がある場合も引用符で囲みます。実行後はVS Codeのエクスプローラーで出力フォルダを開くと、2図のPNG・SVGと集計CSVを確認できます。

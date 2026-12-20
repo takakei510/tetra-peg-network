@@ -98,34 +98,33 @@ def save(fig, out, name, title, legend_ax):
 
 
 # 1サイズ・多重結合1条件の各点について、縦軸の平均とSE、横座標を計算する。
-def structural_series(groups, size, condition, field, factor, use_p):
+def structural_series(groups, size, condition, field, use_p):
     x, y, y_se = [], [], []
     x_se = [] if field == "S1" else None
     for phi in PHIS:
         trials = groups[size, phi].values()
         if field == "S1":
             # 各試料で実占有率と最大成分割合を掛け、全格子点に対する占有率を求める。
-            values = [factor * float(row[f"actual_phi_{condition}"]) * float(row[f"Pmax_{condition}"])
+            values = [float(row[f"actual_phi_{condition}"]) * float(row[f"Pmax_{condition}"])
                       for row in trials]
         else:
-            values = [factor * float(row[f"{field}_{condition}"]) for row in trials]
+            values = [float(row[f"{field}_{condition}"]) for row in trials]
         avg, se = mean_se(values)
         y.append(avg)
         y_se.append(se)
         if field == "S1":
             # S1の図では、各条件の平均末端結合率を横座標にし、そのSEも横の誤差棒にする。
-            avg_p, se_p = mean_se([100 * float(row[f"p_{condition}"]) for row in trials])
+            avg_p, se_p = mean_se([float(row[f"p_{condition}"]) for row in trials])
             x.append(avg_p)
             x_se.append(se_p)
         else:
             # 目標占有率は試料のグループ化に使い、実占有率は配置後の値から平均する。
             x_field = f"p_{condition}" if use_p else f"actual_phi_{condition}"
-            x_factor = 100 if use_p else 1
-            x.append(x_factor * mean(float(row[x_field]) for row in trials))
+            x.append(mean(float(row[x_field]) for row in trials))
     return x, y, x_se, y_se
 
 
-# 1サイズ分の許可・禁止系列を描き、加重平均サイズではピーク位置も表示する。
+# 1サイズ分の許可・禁止系列を描き、平均クラスターサイズではピーク位置も表示する。
 def draw_structural_panel(ax, size, series, use_p, show_peaks):
     peaks = []
     for (_, label, color, marker), (x, y, x_se, y_se) in zip(CONDITIONS, series):
@@ -137,7 +136,7 @@ def draw_structural_panel(ax, size, series, use_p, show_peaks):
             peaks.append(x[peak])
             ax.scatter(x[peak], y[peak], s=124, facecolors="none",
                        edgecolors=color, linewidths=1.6, zorder=5)
-    ax.set(title=f"L = {size}", xlabel="平均末端結合率 (%)" if use_p else "平均実占有率")
+    ax.set(title=f"L = {size}", xlabel="末端結合率" if use_p else "実占有率")
     if show_peaks:
         allow, ban = peaks
         ax.set_title(f"L = {size}\nピーク：許可 {allow:.6f} ／ 禁止 {ban:.6f}",
@@ -146,23 +145,23 @@ def draw_structural_panel(ax, size, series, use_p, show_peaks):
         ax.set_ylim(bottom=0)
 
 
-# 末端結合率・最大成分割合・加重平均サイズ・S1を描き、必要ならサイズ別にも保存する。
+# 末端結合率・最大成分割合・平均クラスターサイズ・S1を描き、必要ならサイズ別にも保存する。
 def structural_figures(groups, out, separate=False):
     specifications = (
-        ("01_bond_fraction", "実占有率と末端結合率", "p", 100, "末端結合率 (%)", False),
-        ("02_largest_component", "末端結合率と最大連結成分割合", "Pmax", 100,
-         "最大連結成分割合 (%)", True),
-        ("03_weighted_cluster", "実占有率と加重平均クラスターサイズ",
-         "cluster_weighted_excl_one", 1, "加重平均サイズ (分子)", False),
+        ("01_bond_fraction", "実占有率と末端結合率", "p", "末端結合率", False),
+        ("02_largest_component", "末端結合率と最大連結成分割合", "Pmax",
+         "最大連結成分割合", True),
+        ("03_weighted_cluster", "実占有率と平均クラスターサイズ",
+         "cluster_weighted_excl_one", "平均クラスターサイズ (分子)", False),
         ("05_largest_volume_vs_bonding", "末端結合率と最大連結成分の格子占有率",
-         "S1", 100, "最大連結成分の格子占有率 S1 (%)", True),
+         "S1", "最大連結成分の格子占有率 S1", True),
     )
-    for name, title, field, factor, ylabel, use_p in specifications:
+    for name, title, field, ylabel, use_p in specifications:
         show_peaks = field == "cluster_weighted_excl_one"
         fig, axes = plt.subplots(1, 3, figsize=(12, 4.4 if show_peaks else 3.9),
                                  sharey=not show_peaks, layout="constrained")
         for size, ax in zip(SIZES, axes):
-            series = [structural_series(groups, size, cond, field, factor, use_p)
+            series = [structural_series(groups, size, cond, field, use_p)
                       for cond, *_ in CONDITIONS]
             draw_structural_panel(ax, size, series, use_p, show_peaks)
             if separate:
@@ -196,7 +195,7 @@ def cycle_figure(groups, out):
                     # 内側はN1、外側はN−N1で割る。分母が0の試料は密度の平均から外す。
                     denominator = n1 if region == "largest" else n - n1
                     if denominator > 0:
-                        values.append(100 * int(row[f"C{cycle}_{region}"]) / denominator)
+                        values.append(int(row[f"C{cycle}_{region}"]) / denominator)
                 if len(values) >= 2:
                     avg, se = mean_se(values)
                     xs.append(densities[phi])
@@ -209,11 +208,11 @@ def cycle_figure(groups, out):
                 point = (xs[peak], ys[peak])
                 ax.scatter(*point, s=115, facecolors="none", edgecolors=color,
                            linewidths=1.6, zorder=5)
-                ax.annotate(f"外側ピーク：ρ = {point[0]:.5f}, {point[1]:.3f}",
+                ax.annotate(f"外側ピーク：ρ = {point[0]:.5f}, {point[1]:.5f}",
                             xy=point, xytext=(18, 10), textcoords="offset points",
                             fontsize=9, color=color,
                             arrowprops={"arrowstyle": "-", "color": color, "lw": .8})
-        ax.set(title=f"C{cycle}", xlabel="平均分子数密度 ρ", ylabel="閉路数 (個 / 100分子)")
+        ax.set(title=f"C{cycle}", xlabel="分子数密度 ρ", ylabel="閉路数 (個 / 分子)")
     save(fig, out, "04_cycle_density", "最大連結成分内外の C4・C6 密度 (L = 128)", axes[0])
 
 

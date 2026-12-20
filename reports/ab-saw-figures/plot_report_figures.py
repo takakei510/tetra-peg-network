@@ -118,7 +118,10 @@ def structural_series(groups, size, condition, field, factor, use_p):
             x.append(avg_p)
             x_se.append(se_p)
         else:
-            x.append(mean(100 * float(row[f"p_{condition}"]) for row in trials) if use_p else phi)
+            # 目標占有率は試料のグループ化に使い、実占有率は配置後の値から平均する。
+            x_field = f"p_{condition}" if use_p else f"actual_phi_{condition}"
+            x_factor = 100 if use_p else 1
+            x.append(x_factor * mean(float(row[x_field]) for row in trials))
     return x, y, x_se, y_se
 
 
@@ -134,10 +137,10 @@ def draw_structural_panel(ax, size, series, use_p, show_peaks):
             peaks.append(x[peak])
             ax.scatter(x[peak], y[peak], s=124, facecolors="none",
                        edgecolors=color, linewidths=1.6, zorder=5)
-    ax.set(title=f"L = {size}", xlabel="平均末端結合率 (%)" if use_p else "目標占有率")
+    ax.set(title=f"L = {size}", xlabel="平均末端結合率 (%)" if use_p else "平均実占有率")
     if show_peaks:
         allow, ban = peaks
-        ax.set_title(f"L = {size}\nピーク：許可 {allow:.2f} ／ 禁止 {ban:.2f}",
+        ax.set_title(f"L = {size}\nピーク：許可 {allow:.6f} ／ 禁止 {ban:.6f}",
                      fontsize=11, pad=9)
         ax.set_xlim(.33, .58)
         ax.set_ylim(bottom=0)
@@ -146,10 +149,10 @@ def draw_structural_panel(ax, size, series, use_p, show_peaks):
 # 末端結合率・最大成分割合・加重平均サイズ・S1を描き、必要ならサイズ別にも保存する。
 def structural_figures(groups, out, separate=False):
     specifications = (
-        ("01_bond_fraction", "目標占有率と末端結合率", "p", 100, "末端結合率 (%)", False),
+        ("01_bond_fraction", "実占有率と末端結合率", "p", 100, "末端結合率 (%)", False),
         ("02_largest_component", "末端結合率と最大連結成分割合", "Pmax", 100,
          "最大連結成分割合 (%)", True),
-        ("03_weighted_cluster", "目標占有率と加重平均クラスターサイズ",
+        ("03_weighted_cluster", "実占有率と加重平均クラスターサイズ",
          "cluster_weighted_excl_one", 1, "加重平均サイズ (分子)", False),
         ("05_largest_volume_vs_bonding", "末端結合率と最大連結成分の格子占有率",
          "S1", 100, "最大連結成分の格子占有率 S1 (%)", True),
@@ -177,6 +180,9 @@ def structural_figures(groups, out, separate=False):
 def cycle_figure(groups, out):
     """Calculate each sample's regional density before averaging over samples."""
     fig, axes = plt.subplots(1, 2, figsize=(12, 3.9), layout="constrained")
+    size = 128
+    densities = {phi: mean(int(row["N"]) / size**3 for row in groups[size, phi].values())
+                 for phi in PHIS}
     for cycle, ax in zip((4, 6), axes):
         for region, label, color, marker in (
             ("largest", "最大成分内", "#216186", "o"),
@@ -185,7 +191,7 @@ def cycle_figure(groups, out):
             xs, ys, errors = [], [], []
             for phi in PHIS:
                 values = []
-                for row in groups[128, phi].values():
+                for row in groups[size, phi].values():
                     n, n1 = int(row["N"]), int(row["N1"])
                     # 内側はN1、外側はN−N1で割る。分母が0の試料は密度の平均から外す。
                     denominator = n1 if region == "largest" else n - n1
@@ -193,7 +199,7 @@ def cycle_figure(groups, out):
                         values.append(100 * int(row[f"C{cycle}_{region}"]) / denominator)
                 if len(values) >= 2:
                     avg, se = mean_se(values)
-                    xs.append(phi)
+                    xs.append(densities[phi])
                     ys.append(avg)
                     errors.append(se)
             ax.errorbar(xs, ys, yerr=errors, fmt=marker, markersize=3.4,
@@ -203,11 +209,11 @@ def cycle_figure(groups, out):
                 point = (xs[peak], ys[peak])
                 ax.scatter(*point, s=115, facecolors="none", edgecolors=color,
                            linewidths=1.6, zorder=5)
-                ax.annotate(f"外側ピーク：{point[0]:.2f}, {point[1]:.3f}",
+                ax.annotate(f"外側ピーク：ρ = {point[0]:.5f}, {point[1]:.3f}",
                             xy=point, xytext=(18, 10), textcoords="offset points",
                             fontsize=9, color=color,
                             arrowprops={"arrowstyle": "-", "color": color, "lw": .8})
-        ax.set(title=f"C{cycle}", xlabel="目標占有率", ylabel="閉路数 (個 / 100分子)")
+        ax.set(title=f"C{cycle}", xlabel="平均分子数密度 ρ", ylabel="閉路数 (個 / 100分子)")
     save(fig, out, "04_cycle_density", "最大連結成分内外の C4・C6 密度 (L = 128)", axes[0])
 
 

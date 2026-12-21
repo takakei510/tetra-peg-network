@@ -94,6 +94,9 @@ def summarize(rows, r0):
             conductance_per_site_se=None if conductance_se is None else conductance_se / volume,
             conductance_per_molecule_mean=conductance_mean / molecules,
             conductance_per_molecule_se=None if conductance_se is None else conductance_se / molecules,
+            # L が共通なので、平均と標準誤差はともに L で割る。
+            conductance_per_L_mean=conductance_mean / size,
+            conductance_per_L_se=None if conductance_se is None else conductance_se / size,
         ))
     if not summary:
         raise ValueError("集計できる正常試料がありません。")
@@ -111,6 +114,10 @@ def draw(summary, output, quantity="conductivity"):
         figures = [spanning, ("02_effective_conductance", "conductance",
                              r"コンダクタンス $\langle G_{\mathrm{eff}}\rangle$",
                              "コンダクタンスのサイズ依存性")]
+    elif quantity == "conductance-per-L":
+        figures = [("conductance_per_L", "conductance_per_L",
+                    r"$\langle G_{\mathrm{eff}}/L\rangle$",
+                    "系の一辺で割ったコンダクタンス")]
     elif quantity == "normalized-conductance":
         figures = [
             ("conductance_per_lattice_site", "conductance_per_site",
@@ -156,9 +163,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("study_dir", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--quantity", choices=("conductance", "conductivity", "normalized-conductance"),
+    parser.add_argument("--quantity",
+                        choices=("conductance", "conductivity", "normalized-conductance", "conductance-per-L"),
                         default="conductivity",
-                        help="G_eff/L³ と G_eff/N の比較には normalized-conductance を指定する。")
+                        help="G_eff/L は conductance-per-L、G_eff/L³ と G_eff/N は normalized-conductance。")
     args = parser.parse_args()
     rows, r0 = read_samples(args.study_dir)
     summary, excluded = summarize(rows, r0)

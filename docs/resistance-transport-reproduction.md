@@ -58,3 +58,15 @@ MPLBACKEND=Agg python scripts/analysis/plot_resistance_transport.py \
 ```
 
 Windowsにあるデータも読み込めます。たとえば `C:\Users\ユーザー名\Downloads\resistance-study` の場合、上の第1引数を `"/mnt/c/Users/ユーザー名/Downloads/resistance-study"` に変更してください。パスに空白や日本語がある場合も引用符で囲みます。実行後はVS Codeのエクスプローラーで出力フォルダを開くと、2図のPNG・SVGと集計CSVを確認できます。
+
+## 系の一辺 L で割ったコンダクタンス
+
+上と同じ入力フォルダとPython環境を使い、`--quantity conductance-per-L` を指定します。
+
+```bash
+MPLBACKEND=Agg python scripts/analysis/plot_resistance_transport.py \
+  "$HOME/ab-saw-data/resistance-study" ./conductance_per_L_figures \
+  --quantity conductance-per-L
+```
+
+出力は `conductance_per_L.png` と `conductance_per_L.svg` です。条件別CSVの `conductance_per_L_mean` と `conductance_per_L_se` は、非貫通試料を0として含めた \(G_{\mathrm{eff}}/L\) の算術平均と標準誤差です。
